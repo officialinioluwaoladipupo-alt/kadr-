@@ -1,0 +1,271 @@
+/* Kadr design tokens. Import once in globals.css. */
+
+:root {
+  /* Colour */
+  --k-bg: #050505;
+  --k-surface: #0d0d0d;
+  --k-surface-2: #161616;
+  --k-border: rgba(255, 255, 255, 0.1);
+  --k-glass: rgba(255, 255, 255, 0.07);
+  --k-text: #ffffff;
+  --k-text-muted: #b4b4b4;
+  --k-text-faint: #71717a;
+  --k-accent: #ff7dbd;
+  --k-accent-2: #b8c270;
+  --k-on-accent: #050505;
+  --k-glow-green: #4c5b3a;
+  --k-glow-blue: #6e8aa8;
+  --k-glow-red: #b33a22;
+  --k-glow-teal: #1e3c3e;
+
+  /* Type */
+  --k-font: "Onest", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --k-w-regular: 400;
+  --k-w-medium: 500;
+  --k-w-semibold: 600;
+
+  --k-display-size: 72px;
+  --k-display-line: 76px;
+  --k-h1-size: 40px;
+  --k-h1-line: 44px;
+  --k-h2-size: 28px;
+  --k-h2-line: 34px;
+  --k-h3-size: 20px;
+  --k-h3-line: 26px;
+  --k-body-size: 15px;
+  --k-body-line: 24px;
+  --k-body-sm-size: 13px;
+  --k-body-sm-line: 20px;
+  --k-label-size: 11px;
+  --k-label-line: 14px;
+
+  /* Shape */
+  --k-r-pill: 999px;
+  --k-r-card: 32px;
+  --k-r-sheet: 24px;
+  --k-r-media: 20px;
+  --k-r-chip: 12px;
+
+  /* Space */
+  --k-s1: 4px;
+  --k-s2: 8px;
+  --k-s3: 12px;
+  --k-s4: 16px;
+  --k-s6: 24px;
+  --k-s8: 32px;
+  --k-s12: 48px;
+  --k-s16: 64px;
+  --k-s24: 96px;
+
+  /* Layout */
+  --k-gutter: 20px;
+  --k-card-gap: 24px;
+  --k-nav-height: 64px;
+  --k-tap-target: 44px;
+
+  /* Motion */
+  --k-dur-tap: 150ms;
+  --k-sheet: 240ms;
+  --k-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --k-gutter: 24px;
+  }
+}
+
+/* Base */
+
+html {
+  background: var(--k-bg);
+  color: var(--k-text);
+  font-family: var(--k-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  font-size: var(--k-body-size);
+  line-height: var(--k-body-line);
+}
+
+/* Type */
+
+.k-display {
+  font-size: var(--k-display-size);
+  line-height: var(--k-display-line);
+  font-weight: var(--k-w-regular);
+  letter-spacing: -0.02em;
+}
+.k-h1 {
+  font-size: var(--k-h1-size);
+  line-height: var(--k-h1-line);
+  font-weight: var(--k-w-regular);
+  letter-spacing: -0.02em;
+}
+.k-h2 {
+  font-size: var(--k-h2-size);
+  line-height: var(--k-h2-line);
+  font-weight: var(--k-w-medium);
+  letter-spacing: -0.01em;
+}
+.k-h3 {
+  font-size: var(--k-h3-size);
+  line-height: var(--k-h3-line);
+  font-weight: var(--k-w-medium);
+}
+.k-body-sm {
+  font-size: var(--k-body-sm-size);
+  line-height: var(--k-body-sm-line);
+  color: var(--k-text-muted);
+}
+.k-label {
+  font-size: var(--k-label-size);
+  line-height: var(--k-label-line);
+  font-weight: var(--k-w-medium);
+  letter-spacing: 0.06em;
+  color: var(--k-text-faint);
+  text-transform: uppercase;
+}
+
+/* Two-tone heading: first line white, the rest grey */
+.k-heading-two-tone span {
+  display: block;
+  color: var(--k-text-muted);
+}
+.k-heading-two-tone span:first-child {
+  color: var(--k-text);
+}
+
+/* Surfaces */
+
+.k-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--k-border);
+  border-radius: var(--k-r-card);
+  padding: var(--k-s6);
+}
+
+.k-glass {
+  background: var(--k-glass);
+  border: 1px solid var(--k-border);
+  border-radius: var(--k-r-pill);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.k-media {
+  border-radius: var(--k-r-media);
+  overflow: hidden;
+  background: var(--k-surface-2);
+}
+
+/* Buttons */
+
+.k-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--k-s2);
+  height: 40px;
+  padding: 0 var(--k-s4);
+  border-radius: var(--k-r-pill);
+  border: 1px solid var(--k-border);
+  background: var(--k-glass);
+  color: var(--k-text);
+  font-size: 15px;
+  font-weight: var(--k-w-medium);
+  cursor: pointer;
+  transition: transform var(--k-dur-tap) var(--k-ease), background var(--k-dur-tap) var(--k-ease);
+}
+.k-btn:active {
+  transform: scale(0.98);
+}
+.k-btn--primary {
+  background: var(--k-text);
+  color: var(--k-on-accent);
+  border-color: transparent;
+}
+.k-btn--ghost {
+  background: transparent;
+}
+.k-btn:focus-visible {
+  outline: 2px solid var(--k-accent);
+  outline-offset: 2px;
+}
+
+/* Chip and lens pill */
+
+.k-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--k-r-chip);
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: var(--k-text-muted);
+}
+
+/* Glow background */
+
+.k-glow {
+  background:
+    radial-gradient(60% 50% at 20% 10%, rgba(76, 91, 58, 0.55), transparent 70%),
+    radial-gradient(50% 45% at 85% 30%, rgba(110, 138, 168, 0.35), transparent 70%),
+    var(--k-bg);
+}
+
+/* Bottom nav */
+
+.k-nav {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--k-s2);
+  padding: var(--k-s2);
+  border-radius: var(--k-r-pill);
+  background: var(--k-glass);
+  border: 1px solid var(--k-border);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.k-nav__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--k-r-pill);
+  color: var(--k-text-muted);
+  text-decoration: none;
+}
+.k-nav__item--active {
+  width: auto;
+  padding: 0 14px;
+  background: rgba(184, 194, 112, 0.28);
+  color: var(--k-text);
+}
+
+/* Utility */
+
+.k-muted {
+  color: var(--k-text-muted);
+}
+.k-faint {
+  color: var(--k-text-faint);
+}
+.k-accent {
+  color: var(--k-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

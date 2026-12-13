@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
     serverActions: {
       allowedOrigins: ["**.agent37.app", "**.freebuff.site"],
     },
+    // Keep a page the user just visited in the client cache, so going back
+    // to the feed does not fetch it again.
+    staleTimes: { dynamic: 30, static: 180 },
+    optimizePackageImports: ["lucide-react"],
   },
   /**
    * Small, safe headers for every answer. No frame, no guessed file type,

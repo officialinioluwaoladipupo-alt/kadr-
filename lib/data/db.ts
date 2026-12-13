@@ -137,12 +137,15 @@ export async function authUser() {
 /** The signed-in Profile row, or null before Onboarding. */
 export async function viewerProfile(): Promise<Profile | null> {
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return null;
+  // getClaims() checks the cookie itself, so there is no call to the auth
+  // server on each page load.
+  const { data: auth } = await supabase.auth.getClaims();
+  const userId = auth?.claims?.sub;
+  if (!userId) return null;
   const { data } = await supabase
     .from("profiles")
     .select(`${PROFILE_COLUMNS},contact_url`)
-    .eq("id", auth.user.id)
+    .eq("id", userId)
     .maybeSingle();
   if (!data) return null;
   return toProfile(data as ProfileRow);

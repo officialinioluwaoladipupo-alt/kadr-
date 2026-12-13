@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
-import { motion } from "motion/react";
 import {
   Bookmark,
   Check,
@@ -12,6 +11,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { Avatar } from "@/components/avatar";
+import { Photo } from "@/components/photo";
 import { ReportSheet } from "@/components/report-sheet";
 import { SignInSheet } from "@/components/signin-sheet";
 import { ZoomViewer } from "@/components/zoom-viewer";
@@ -23,11 +23,13 @@ export function UpdateCard({
   card,
   viewer,
   showProject = true,
+  priority = false,
   href,
 }: {
   card: FeedCard;
   viewer?: string;
   showProject?: boolean;
+  priority?: boolean;
   href?: string;
 }) {
   const [liked, setLiked] = useState(card.liked);
@@ -126,12 +128,12 @@ export function UpdateCard({
           {card.images.map((image, index) => {
             const alt = image.caption ?? `${card.project.title}, image ${index + 1}`;
             const media = (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <Photo
                 src={image.src}
                 alt={alt}
+                sizes="(max-width: 660px) 100vw, 620px"
+                priority={priority && index === 0}
                 className="aspect-[4/5] w-full bg-kadr-surface2 object-cover transition-transform duration-700 ease-kadr hover:scale-[1.02]"
-                loading="lazy"
               />
             );
             return (
@@ -198,27 +200,22 @@ export function UpdateCard({
       )}
 
       <footer className="mt-3 flex items-center gap-5 text-[12px] text-kadr-muted">
-        <motion.button
+        <button
           type="button"
           onClick={like}
           disabled={pending}
           aria-pressed={liked}
-          whileTap={{ scale: 0.88 }}
-          className="inline-flex items-center gap-1.5 hover:text-kadr-ink"
+          className="inline-flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.88] hover:text-kadr-ink"
         >
-          <motion.span
-            animate={liked ? { scale: [1, 1.45, 1] } : { scale: 1 }}
-            transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
-            className="inline-flex"
-          >
+          <span className={`inline-flex ${liked ? "k-pop" : ""}`}>
             <Heart
               size={17}
               strokeWidth={1.6}
               className={liked ? "fill-kadr-pink text-kadr-pink" : ""}
             />
-          </motion.span>
+          </span>
           {compactCount(Math.max(0, likes))}
-        </motion.button>
+        </button>
 
         <Link
           href={`${projectHref}#critique`}

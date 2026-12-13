@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Search } from "lucide-react";
 import { Avatar } from "@/components/avatar";
+import { Photo } from "@/components/photo";
 import { BottomNav } from "@/components/bottom-nav";
 import { Reveal } from "@/components/animated/reveal";
 import { SegmentedTabs } from "@/components/animated/segmented-tabs";
@@ -112,10 +113,10 @@ export default async function FeedPage({
                   href={`/p/${card.author.handle}/${card.project.slug}#critique`}
                   className="group w-[150px] shrink-0"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={card.images[0]?.src}
                     alt=""
+                    sizes="150px"
                     className="aspect-[4/5] w-full rounded-media border border-white/10 object-cover transition-transform duration-500 ease-kadr group-hover:scale-[1.03]"
                   />
                   <p className="mt-2 truncate text-[13px]">{card.project.title}</p>
@@ -181,7 +182,11 @@ export default async function FeedPage({
           <section className="mt-4">
             {cards.map((card, index) => (
               <Reveal key={card.id} delay={Math.min(index, 4) * 0.05} y={14}>
-                <UpdateCard card={card} viewer={viewer?.handle} />
+                <UpdateCard
+                  card={card}
+                  viewer={viewer?.handle}
+                  priority={index === 0}
+                />
               </Reveal>
             ))}
             <div className="py-8 text-center text-[12px] text-kadr-faint">

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion } from "motion/react";
 import { Bookmark, Compass, Plus, Search, User } from "lucide-react";
 
 const items = [
@@ -32,18 +31,14 @@ export function BottomNav({ handle }: { handle?: string }) {
             className={`k-nav__item relative ${active ? "k-nav__item--active" : ""}`}
           >
             {active && (
-              <motion.span
-                layoutId="nav-pill"
-                className="absolute inset-0 rounded-pill bg-kadr-lime/25"
-                transition={{ type: "spring", stiffness: 400, damping: 34 }}
+              <span
+                aria-hidden
+                className="k-fade absolute inset-0 rounded-pill bg-kadr-lime/25"
               />
             )}
-            <motion.span
-              whileTap={{ scale: 0.85 }}
-              className="relative inline-flex items-center justify-center"
-            >
+            <span className="relative inline-flex items-center justify-center transition-transform duration-150 active:scale-[0.85]">
               <Icon size={18} strokeWidth={1.6} />
-            </motion.span>
+            </span>
             {active && <span className="relative text-[12px]">{label}</span>}
           </Link>
         );

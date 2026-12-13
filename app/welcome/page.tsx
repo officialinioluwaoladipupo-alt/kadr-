@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { Aurora } from "@/components/animated/aurora";
 import { BlurText } from "@/components/animated/blur-text";
+import { Photo } from "@/components/photo";
 import { Reveal } from "@/components/animated/reveal";
 import { SpotlightCard } from "@/components/animated/spotlight-card";
 import { PasswordSignIn } from "@/components/password-signin";
@@ -87,10 +88,11 @@ export default async function WelcomePage({
             {gallery.map((tile, index) => (
               <Reveal key={tile.label} delay={0.15 + index * 0.1}>
                 <figure className="k-media group relative aspect-[4/5]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={tile.src}
                     alt={tile.label}
+                    sizes="(max-width: 768px) 33vw, 220px"
+                    priority={index === 0}
                     className="h-full w-full object-cover transition-transform duration-700 ease-kadr group-hover:scale-[1.06]"
                   />
                   <span

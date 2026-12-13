@@ -1,15 +1,14 @@
-"use client";
+import type { CSSProperties, ReactNode } from "react";
 
-import { motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
-
-/** Fade and rise when the block enters the viewport. */
+/**
+ * Fade and rise when the block first shows. This is CSS only, so the page
+ * does not ship an animation library to do it.
+ */
 export function Reveal({
   children,
   delay = 0,
   y = 20,
   className = "",
-  once = true,
 }: {
   children: ReactNode;
   delay?: number;
@@ -17,19 +16,17 @@ export function Reveal({
   className?: string;
   once?: boolean;
 }) {
-  const reduce = useReducedMotion();
-
-  if (reduce) return <div className={className}>{children}</div>;
-
   return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once, margin: "-40px" }}
-      transition={{ duration: 0.6, delay, ease: [0.2, 0.8, 0.2, 1] }}
+    <div
+      className={`k-reveal ${className}`}
+      style={
+        {
+          animationDelay: `${delay}s`,
+          "--reveal-y": `${y}px`,
+        } as CSSProperties
+      }
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

@@ -1,13 +1,9 @@
-"use client";
-
 import Link from "next/link";
-import { motion } from "motion/react";
 
-/** Sliding pill tabs. The pill moves with a spring between the items. */
+/** Pill tabs. The active pill fades in with CSS, so no animation library loads. */
 export function SegmentedTabs({
   items,
   current,
-  layoutKey = "tab",
 }: {
   items: { key: string; label: string; href: string }[];
   current: string;
@@ -27,10 +23,9 @@ export function SegmentedTabs({
             }`}
           >
             {active && (
-              <motion.span
-                layoutId={layoutKey}
-                className="absolute inset-0 rounded-pill bg-white/10"
-                transition={{ type: "spring", stiffness: 380, damping: 32 }}
+              <span
+                aria-hidden
+                className="k-fade absolute inset-0 rounded-pill bg-white/10"
               />
             )}
             <span className="relative">{item.label}</span>

@@ -203,10 +203,11 @@ export async function getFeed(
     followed = (data ?? []).map((row) => row.followee_id as string);
   }
 
-  const cards =
+  // The feed and the "needs a critique" strip read in one wait, not two.
+  const [cards, needsCritique] = await Promise.all([
     tab === "following" && viewer
       ? followed.length
-        ? await loadCards(
+        ? loadCards(
             (sb) =>
               sb
                 .from("updates")
@@ -217,8 +218,8 @@ export async function getFeed(
                 .range(from, from + FEED_PAGE - 1),
             viewer.id,
           )
-        : []
-      : await loadCards(
+        : Promise.resolve([] as FeedCard[])
+      : loadCards(
           (sb) =>
             sb
               .from("updates")
@@ -227,11 +228,9 @@ export async function getFeed(
               .order("published_at", { ascending: false })
               .range(from, from + FEED_PAGE - 1),
           viewer?.id,
-        );
-
-  const needsCritique =
+        ),
     from === 0
-      ? await loadCards(
+      ? loadCards(
           (sb) =>
             sb
               .from("updates")
@@ -242,7 +241,8 @@ export async function getFeed(
               .limit(5),
           viewer?.id,
         )
-      : [];
+      : Promise.resolve([] as FeedCard[]),
+  ]);
 
   return {
     cards,

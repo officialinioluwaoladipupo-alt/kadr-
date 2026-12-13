@@ -1,16 +1,71 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Lock, MapPin, Pencil, Share2 } from "lucide-react";
+import { Link2, Lock, Mail, MapPin, MessageCircle, Pencil } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { BlockButton } from "@/components/block-button";
+import { CountUp } from "@/components/animated/count-up";
+import { Reveal } from "@/components/animated/reveal";
 import { BottomNav } from "@/components/bottom-nav";
+import { PinButton } from "@/components/pin-button";
 import { ReportSheet } from "@/components/report-sheet";
 import { FollowButton } from "@/components/follow-button";
 import { ShareProfileButton } from "@/components/share-profile-button";
 import { UpdateCard } from "@/components/update-card";
+import { parseContact } from "@/lib/contact";
 import { getProfile } from "@/lib/data/queries";
 import { getViewer } from "@/lib/data/session";
-import { shortLink } from "@/lib/format";
+import {
+  DESCRIPTION,
+  SITE_NAME,
+  previewImage,
+  profileCanonicalUrl,
+  profileShareUrl,
+} from "@/lib/site";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ username: string }>;
+}): Promise<Metadata> {
+  const { username } = await params;
+  const data = await getProfile(username.toLowerCase());
+  if (!data) return { title: "Profile not found" };
+
+  const { profile, projects } = data;
+  const detail = [profile.role, profile.affiliation, profile.city]
+    .filter(Boolean)
+    .join(" · ");
+  const title = `${profile.name} (@${profile.handle})`;
+  const description =
+    profile.bio?.trim() ||
+    (detail ? `${detail}. Process work and critique on Kadr.` : DESCRIPTION);
+  const image = previewImage(
+    projects.find((project) => project.privacy === "public")?.cover,
+  );
+  const url = profileShareUrl(profile.handle);
+
+  return {
+    title,
+    description,
+    alternates: { canonical: profileCanonicalUrl(profile.handle) },
+    openGraph: {
+      title,
+      description,
+      url,
+      siteName: SITE_NAME,
+      type: "profile",
+      images: image ? [{ url: image, alt: `Work by ${profile.name} on Kadr` }] : undefined,
+    },
+    twitter: {
+      card: image ? "summary_large_image" : "summary",
+      title,
+      description,
+      images: image ? [image] : undefined,
+    },
+  };
+}
 
 export default async function ProfilePage({
   params,
@@ -19,10 +74,20 @@ export default async function ProfilePage({
 }) {
   const { username } = await params;
   const viewer = await getViewer();
-  const data = await getProfile(username.toLowerCase(), viewer?.handle);
+  const data = await getProfile(username.toLowerCase(), viewer ?? undefined);
   if (!data) notFound();
 
   const { profile, projects, updates, followers, following, isFollowing, isSelf } = data;
+  const requestHeaders = await headers();
+  const host =
+    requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
+  const shareLabel = profileShareUrl(
+    profile.handle,
+    host ? `https://${host}` : undefined,
+  ).replace(/^https?:\/\//, "");
+  const contact = parseContact(profile.contact);
+  const ContactIcon =
+    contact?.kind === "whatsapp" ? MessageCircle : contact?.kind === "email" ? Mail : Link2;
   const pinned = projects.filter((p) => p.pinned).slice(0, 3);
   const history = projects.filter((p) => !p.pinned);
 
@@ -93,37 +158,47 @@ export default async function ProfilePage({
 
         <div className="mt-4 flex items-center gap-4 text-[12px] text-kadr-faint">
           <span>
-            <strong className="text-kadr-ink">{followers}</strong> followers
+            <strong className="text-kadr-ink">
+              <CountUp value={followers} />
+            </strong>{" "}
+            followers
           </span>
           <span>
-            <strong className="text-kadr-ink">{following}</strong> following
+            <strong className="text-kadr-ink">
+              <CountUp value={following} />
+            </strong>{" "}
+            following
           </span>
           <span>
-            <strong className="text-kadr-ink">{updates.length}</strong> Updates
+            <strong className="text-kadr-ink">
+              <CountUp value={updates.length} />
+            </strong>{" "}
+            Updates
           </span>
         </div>
 
-        {profile.contact ? (
+        {!viewer ? (
           <p className="mt-4 flex items-center gap-2 text-[12.5px] text-kadr-muted">
-            <Share2 size={13} strokeWidth={1.6} />
-            {viewer ? (
-              <a
-                href={profile.contact}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="underline decoration-white/20 underline-offset-4"
-              >
-                {profile.contact.replace(/^https?:\/\//, "")}
-              </a>
-            ) : (
-              <Link href="/welcome" className="underline decoration-white/20 underline-offset-4">
-                Sign in to see contact
-              </Link>
-            )}
+            <Link2 size={13} strokeWidth={1.6} />
+            <Link href="/welcome" className="underline decoration-white/20 underline-offset-4">
+              Sign in to see contact
+            </Link>
+          </p>
+        ) : contact ? (
+          <p className="mt-4 flex items-center gap-2 text-[12.5px] text-kadr-muted">
+            <ContactIcon size={13} strokeWidth={1.6} />
+            <a
+              href={contact.href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline decoration-white/20 underline-offset-4"
+            >
+              {contact.label}
+            </a>
           </p>
         ) : null}
 
-        <p className="mt-2 text-[12px] text-kadr-faint">{shortLink(profile.handle)}</p>
+        <p className="mt-2 text-[12px] text-kadr-faint">{shareLabel}</p>
 
         {viewer && !isSelf && (
           <div className="mt-3 flex items-center gap-4">
@@ -138,30 +213,40 @@ export default async function ProfilePage({
               Pinned Projects
             </h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {pinned.map((project) => (
-                <Link
-                  key={project.id}
-                  href={`/p/${profile.handle}/${project.slug}`}
-                  className="group block overflow-hidden rounded-media border border-white/10 bg-white/[0.03]"
+              {pinned.map((project, index) => (
+                <Reveal key={project.id} delay={index * 0.07} y={14}>
+                <div
+                  className="group h-full overflow-hidden rounded-media border border-white/10 bg-white/[0.03] transition-colors duration-300 hover:border-white/20"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={project.cover}
-                    alt=""
-                    className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-                  />
-                  <div className="p-3">
-                    <p className="flex items-center gap-1.5 text-[14px] font-medium">
-                      {project.title}
-                      {project.privacy === "profile_only" && (
-                        <Lock size={12} className="text-kadr-faint" strokeWidth={1.8} />
-                      )}
-                    </p>
-                    <p className="text-[11px] text-kadr-faint">
-                      {project.updateCount} Updates
-                    </p>
-                  </div>
-                </Link>
+                  <Link
+                    href={`/p/${profile.handle}/${project.slug}`}
+                    className="group block"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={project.cover}
+                      alt=""
+                      className="aspect-[4/3] w-full object-cover transition-transform duration-700 ease-kadr group-hover:scale-[1.05]"
+                    />
+                    <div className="p-3">
+                      <p className="flex items-center gap-1.5 text-[14px] font-medium">
+                        {project.title}
+                        {project.privacy === "profile_only" && (
+                          <Lock size={12} className="text-kadr-faint" strokeWidth={1.8} />
+                        )}
+                      </p>
+                      <p className="text-[11px] text-kadr-faint">
+                        {project.updateCount} Updates
+                      </p>
+                    </div>
+                  </Link>
+                  {isSelf && (
+                    <div className="border-t border-white/5 px-3 py-2">
+                      <PinButton id={project.id} pinned={Boolean(project.pinned)} />
+                    </div>
+                  )}
+                </div>
+                </Reveal>
               ))}
             </div>
           </section>
@@ -174,10 +259,10 @@ export default async function ProfilePage({
             </h2>
             <ul className="mt-2 divide-y divide-white/5">
               {history.map((project) => (
-                <li key={project.id}>
+                <li key={project.id} className="flex items-center gap-3 py-3">
                   <Link
                     href={`/p/${profile.handle}/${project.slug}`}
-                    className="flex items-center gap-3 py-3"
+                    className="flex min-w-0 flex-1 items-center gap-3"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -196,6 +281,9 @@ export default async function ProfilePage({
                       {new Date(project.updatedAt).getFullYear()}
                     </span>
                   </Link>
+                  {isSelf && (
+                    <PinButton id={project.id} pinned={false} />
+                  )}
                 </li>
               ))}
             </ul>

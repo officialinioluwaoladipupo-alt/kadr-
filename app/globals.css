@@ -58,4 +58,68 @@
   .k-safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
+
+  .k-aurora {
+    background:
+      radial-gradient(closest-side, rgba(76, 91, 58, 0.75), transparent),
+      radial-gradient(closest-side, rgba(110, 138, 168, 0.5), transparent);
+  }
+
+  .k-rise {
+    animation: k-rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .k-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .k-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.35) 45%,
+      transparent 70%
+    );
+    transform: translateX(-120%);
+    animation: k-sheen 3.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .k-underline-grow {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-position: 0 100%;
+    background-repeat: no-repeat;
+    background-size: 0% 1px;
+    transition: background-size 300ms var(--k-ease);
+  }
+
+  .k-underline-grow:hover {
+    background-size: 100% 1px;
+  }
+}
+
+@keyframes k-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes k-sheen {
+  0%,
+  55% {
+    transform: translateX(-120%);
+  }
+  90%,
+  100% {
+    transform: translateX(120%);
+  }
 }

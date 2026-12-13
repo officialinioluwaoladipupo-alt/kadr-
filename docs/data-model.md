@@ -15,8 +15,8 @@ Postgres on Supabase. `uuid` primary keys unless stated. All tables have `create
 | city | text | nullable |
 | open_to_work | boolean | default false |
 | work_tags | text[] | siwes, nysc, freelance, studio |
-| contact_url | text | one link, nullable |
-| avatar_key | text | R2 key, nullable |
+| contact_url | text | one phone number, email or link, nullable |
+| avatar_key | text | Thumb key in Supabase Storage, nullable |
 | bio | text | optional, 280 chars |
 | onboarded_at | timestamptz | null until Onboarding is done |
 | deleted_at | timestamptz | soft delete |
@@ -75,9 +75,9 @@ Postgres on Supabase. `uuid` primary keys unless stated. All tables have `create
 | id | uuid | PK |
 | update_id | uuid | FK updates |
 | position | smallint | 0–7 |
-| key_thumb | text | R2 key, about 30 KB |
-| key_standard | text | about 120 KB |
-| key_zoom | text | null unless zoomable |
+| key_thumb | text | Supabase Storage key, `kadr-thumbs` bucket, about 30 KB |
+| key_standard | text | Tigris key, `kadr-media` bucket, about 120 KB |
+| key_zoom | text | Tigris key, null unless zoomable |
 | bytes | bigint | all renditions for this image |
 | medium | text | hand_drawn, physical_model, cad_bim, render_3d, site_photo, ai_assisted |
 | caption | text | optional, 140 chars |
@@ -124,6 +124,8 @@ Postgres on Supabase. `uuid` primary keys unless stated. All tables have `create
 | due_at | timestamptz | received_at + 48 h |
 | status | text | open, removed, rejected |
 | purged_at | timestamptz | media cache purge time |
+
+Each rendition has one fixed home: thumbnails in Supabase Storage, standard and zoom files in Tigris. The column name tells you the store, so there is no `store` column.
 
 ### usage
 | Column | Type | Notes |

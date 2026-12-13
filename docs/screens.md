@@ -48,15 +48,15 @@ Route: `/onboarding`. Signed-in only, first run.
 
 **Blocks**
 1. Name.
-2. @handle. Live check: lowercase letters, numbers, underscore. Shows `kadr.co/@handle` under the field.
-3. Role: Student, Intern, Architect, Visualiser, Studio, Other.
-4. Affiliation: school or firm. Free text with suggestions.
-5. City.
-6. Open to work: off by default. When on, show chips: SIWES, NYSC, Freelance, Studio role.
-7. Contact link: one field. Format follows open decision 4.
-8. 18+ checkbox.
-9. Terms and privacy checkbox, with links.
-10. "Create Profile" button.
+2. @handle. Live check: lowercase letters, numbers, underscore. Shows the share link under the field, from `profileShareLabel()`.
+3. Invite code. Show the field only when Welcome did not pass a code.
+4. 18+ checkbox.
+5. Terms and privacy checkbox, with links.
+6. "Create Profile" button.
+
+Role, school or firm, city, contact link, bio and Open to work wait for Settings. This keeps first run to one short screen.
+
+After the Profile is made, `/onboarding/follow` asks the user to follow people. It has no step counter. It offers "Go to the feed" only.
 
 **States**
 - Handle taken: inline message, suggest two variants.
@@ -65,6 +65,7 @@ Route: `/onboarding`. Signed-in only, first run.
 
 **Acceptance**
 - One screen, one scroll on a 390 px phone.
+- The follow step is the last screen and has no step counter.
 - Consent rows are written with a version and timestamp.
 - A user cannot reach `/` before consent is recorded.
 
@@ -167,8 +168,8 @@ Route: `/u/[username]` on `getkadr.com`. Alias `kadr.co/@username`.
 **Blocks**
 1. Avatar, name, @handle, role, affiliation, city.
 2. Open to work badge, when on.
-3. Contact: visible to signed-in users only.
-4. Share button: copies `kadr.co/@username`, offers WhatsApp.
+3. Contact: visible to signed-in users only. One field. A phone number with a country code shows a WhatsApp button, an email shows Email, and any other link shows its domain.
+4. Share button: copies the Profile link (`/@username` on the site host, or `kadr.co/@username` when the short domain is set), offers WhatsApp.
 5. Top-3 pinned Projects, large cards.
 6. Full Project history, newest first.
 7. Owner actions: Edit Profile, Pin, Delete, Sign out, Delete account.
@@ -242,7 +243,7 @@ Route: `/saved`. Signed-in only.
 
 **Block** — confirm sheet. Hides the person both ways. Undo from Settings.
 
-**Delete account** — two steps. Step 1 lists what goes: Profile, Projects, Updates, images, Likes, Critiques. Step 2 asks the user to type their handle. On confirm: soft delete now, hard delete within 24 hours, media objects removed by the cleanup job.
+**Delete account** — two steps. Step 1 lists what goes: Profile, Projects, Updates, images, Likes, Critiques. Step 2 asks the user to type their handle. On confirm: the account is deleted at once. The auth user goes, and foreign keys remove the Profile and every child row. Media objects go with the next cleanup run once uploads exist.
 
 **Acceptance**
 - After deletion, `kadr.co/@handle` returns 404.

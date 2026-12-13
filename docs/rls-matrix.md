@@ -97,7 +97,7 @@ Each case must run against a seeded database before launch.
 | 11 | User inserts a Critique on a hidden Update | Denied |
 | 12 | Owner inserts a 9th image | Denied |
 | 13 | Owner pins a 4th Project | Denied |
-| 14 | User deletes their account | Profile hidden at once; rows gone after 24 h |
+| 14 | User deletes their account | Auth user and all rows gone at once |
 | 15 | Kill switch on | All writes denied at the app layer |
 | 16 | Guest reads counts on a public Update | Counts returned, no join table read |
 

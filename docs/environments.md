@@ -9,7 +9,9 @@ Variable names only. No values in this file, ever.
 | Local `.env.local` | Development values, never committed |
 | Vercel project settings | Production and preview values |
 | Supabase project | Database URL, service role, JWT secret |
-| Cloudflare dashboard | Turnstile keys, R2 token |
+| Cloudflare dashboard | Turnstile keys |
+| Backblaze B2 | Storage access key, bucket |
+| Supabase dashboard | Buckets `kadr-thumbs` and the publishable key |
 
 ## 2. Names
 
@@ -17,10 +19,12 @@ Variable names only. No values in this file, ever.
 | Name | Public | Use |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Supabase endpoint |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Anon key, RLS-protected |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | Publishable (anon) key, RLS-protected |
 | `NEXT_PUBLIC_SITE_URL` | yes | `https://getkadr.com` |
 | `NEXT_PUBLIC_SHORT_URL` | yes | `https://kadr.co` |
-| `NEXT_PUBLIC_MEDIA_URL` | yes | `https://media.getkadr.com` |
+| `NEXT_PUBLIC_MEDIA_URL` | yes | Public base of the media bucket: `https://media.getkadr.com` later, the B2 friendly URL at first |
+| `NEXT_PUBLIC_THUMB_BUCKET` | yes | Optional. `kadr-thumbs` by default |
+| `NEXT_PUBLIC_ALLOW_PASSWORD_SIGNIN` | yes | `true` shows the email form in development only. `false` in production |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | yes | Turnstile widget |
 
 ### Server only
@@ -28,11 +32,12 @@ Variable names only. No values in this file, ever.
 |---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | Admin writes, cleanup jobs. Server only. |
 | `TURNSTILE_SECRET_KEY` | Verify token on the server |
-| `R2_ACCOUNT_ID` | Cloudflare account |
-| `R2_ACCESS_KEY_ID` | R2 token |
-| `R2_SECRET_ACCESS_KEY` | R2 token |
-| `R2_BUCKET` | Bucket name |
-| `R2_PUBLIC_HOST` | `media.getkadr.com` |
+| `S3_ACCESS_KEY_ID` | Backblaze B2 application key ID |
+| `S3_SECRET_ACCESS_KEY` | Backblaze B2 application key |
+| `S3_BUCKET` | `kadr-media` |
+| `S3_ENDPOINT` | Backblaze B2 S3 endpoint |
+| `S3_REGION` | Backblaze B2 endpoint region, like `us-west-004` |
+| `S3_FORCE_PATH_STYLE` | Optional. `false` only if the store needs it |
 | `CONSENT_IP_SALT` | Salt for the hashed IP in `consents` |
 | `CRON_SECRET` | Shared secret for scheduled jobs |
 | `BACKUP_TARGET_URL` | External storage for nightly dumps |
@@ -41,7 +46,7 @@ Variable names only. No values in this file, ever.
 ## 3. Rules
 
 1. The service role key never reaches the browser. Check the client bundle after each build.
-2. Rotate the R2 token every 90 days.
+2. Rotate the storage key every 90 days. The Supabase bucket needs no key of its own; it uses the publishable key plus a storage policy.
 3. One Cloudflare Turnstile key pair per environment.
 4. GitHub Actions secrets hold only what the backup job needs.
 5. No secret in a markdown file, a commit, a screenshot or a chat.
@@ -58,6 +63,6 @@ Variable names only. No values in this file, ever.
 
 | Environment | App | Database | Media | Purpose |
 |---|---|---|---|---|
-| local | localhost | local or scratch | R2 dev bucket | Build and test |
-| preview | Vercel preview | scratch | R2 dev bucket | Review a branch |
-| production | getkadr.com | Supabase main | R2 main | Live |
+| local | localhost | local or scratch | Supabase `kadr-thumbs-dev`, B2 `kadr-media-dev` | Build and test |
+| preview | Vercel preview | scratch | Supabase `kadr-thumbs-dev`, B2 `kadr-media-dev` | Review a branch |
+| production | getkadr.com | Supabase main | Supabase `kadr-thumbs`, B2 `kadr-media` | Live |

@@ -1,0 +1,60 @@
+name: Nightly backup
+
+# Dumps the Postgres data, encrypts it and uploads one file.
+# Secrets needed: DATABASE_URL, BACKUP_TARGET_URL, BACKUP_PASSPHRASE.
+# Optional: ALERT_WEBHOOK_URL, for a failure notice.
+
+on:
+  schedule:
+    # 02:30 UTC is 03:30 WAT.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/pgdg.gpg
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Dump, encrypt and upload
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_TARGET_URL: ${{ secrets.BACKUP_TARGET_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          name="kadr-$(date -u +%Y%m%d-%H%M).dump.gz.gpg"
+
+          pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" \
+            | gzip -9 \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 \
+                --passphrase "$BACKUP_PASSPHRASE" \
+                --output "$name"
+
+          bytes=$(stat -c %s "$name")
+          if [ "$bytes" -lt 1024 ]; then
+            echo "Dump is too small: $bytes bytes."
+            exit 1
+          fi
+
+          curl --fail --silent --show-error \
+            --upload-file "$name" "${BACKUP_TARGET_URL%/}/$name"
+
+          echo "Uploaded $name, $bytes bytes."
+
+      - name: Alert on failure
+        if: failure()
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
+            curl --silent --show-error -X POST \
+              -H "Content-Type: application/json" \
+              -d '{"text":"Kadr backup failed. Check the GitHub Actions log."}' \
+              "$ALERT_WEBHOOK_URL" || true
+          fi

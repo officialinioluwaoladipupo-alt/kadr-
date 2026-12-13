@@ -49,7 +49,3 @@ export function compactCount(n: number): string {
   if (n < 1000) return String(n);
   return `${(n / 1000).toFixed(1).replace(".0", "")}k`;
 }
-
-export function shortLink(handle: string): string {
-  return `kadr.co/@${handle}`;
-}

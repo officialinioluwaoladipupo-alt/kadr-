@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Lock } from "lucide-react";
@@ -8,6 +9,49 @@ import { UpdateCard } from "@/components/update-card";
 import { getProjectBySlug } from "@/lib/data/queries";
 import { getViewer } from "@/lib/data/session";
 import { shortDate } from "@/lib/format";
+import { SITE_NAME, previewImage, projectCanonicalUrl } from "@/lib/site";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ username: string; slug: string }>;
+}): Promise<Metadata> {
+  const { username, slug } = await params;
+  const data = await getProjectBySlug(username.toLowerCase(), slug);
+  if (!data) return { title: "Project not found" };
+
+  const { project, owner } = data;
+  const isPublic = project.privacy === "public";
+  const title = project.title;
+  const description =
+    project.summary?.trim() ||
+    `${owner.name} is tracking this project in progress on Kadr.`;
+  const image = previewImage(project.cover);
+  const url = projectCanonicalUrl(owner.handle, project.slug);
+
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    robots: isPublic ? undefined : { index: false, follow: false },
+    openGraph: {
+      title,
+      description,
+      url,
+      siteName: SITE_NAME,
+      type: "article",
+      images: image
+        ? [{ url: image, alt: `${project.title} by ${owner.name} on Kadr` }]
+        : undefined,
+    },
+    twitter: {
+      card: image ? "summary_large_image" : "summary",
+      title,
+      description,
+      images: image ? [image] : undefined,
+    },
+  };
+}
 
 export default async function ProjectPage({
   params,
@@ -16,7 +60,7 @@ export default async function ProjectPage({
 }) {
   const { username, slug } = await params;
   const viewer = await getViewer();
-  const data = await getProjectBySlug(username.toLowerCase(), slug, viewer?.handle);
+  const data = await getProjectBySlug(username.toLowerCase(), slug, viewer ?? undefined);
   if (!data) notFound();
 
   const { project, owner, cards } = data;
@@ -96,7 +140,7 @@ export default async function ProjectPage({
               />
               <CritiqueSection
                 updateId={card.id}
-                viewer={viewer?.handle}
+                viewer={viewer ?? undefined}
                 anchor={index === 0}
               />
             </li>

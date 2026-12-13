@@ -1,31 +1,38 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { hasEnvVars } from "../utils";
 
-const SESSION_COOKIE = "kadr_session";
+/** Routes a guest may read. */
+const PUBLIC = [
+  "/",
+  "/welcome",
+  "/u/",
+  "/p/",
+  "/directory",
+  "/auth",
+  "/terms",
+  "/privacy",
+  "/takedown",
+  // API routes answer for themselves. Cron jobs carry a secret, not a cookie.
+  "/api/",
+];
 
-/** Routes that need a session. Guests go to Welcome. */
-const PROTECTED = ["/new", "/saved", "/settings", "/onboarding"];
-
-function needsSession(path: string) {
-  return PROTECTED.some((route) => path === route || path.startsWith(`${route}/`));
+function isPublic(path: string) {
+  return PUBLIC.some(
+    (route) => path === route || (route !== "/" && path.startsWith(route)),
+  );
 }
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
-
-  const path = request.nextUrl.pathname;
-
-  // Demo session: a cookie holds the handle. This runs until Supabase is set.
-  if (!hasEnvVars) {
-    if (needsSession(path) && !request.cookies.get(SESSION_COOKIE)?.value) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/welcome";
-      url.search = "";
-      return NextResponse.redirect(url);
-    }
-    return supabaseResponse;
+  // /@handle is the short Profile link. Serve /u/handle without a redirect,
+  // so the address bar keeps the short form.
+  const shortProfile = request.nextUrl.pathname.match(/^\/@([a-zA-Z0-9_]{3,20})\/?$/);
+  if (shortProfile) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/u/${shortProfile[1].toLowerCase()}`;
+    return NextResponse.rewrite(url);
   }
+
+  let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -51,19 +58,9 @@ export async function updateSession(request: NextRequest) {
   // Do not run code between createServerClient and getClaims().
   const { data } = await supabase.auth.getClaims();
   const user = data?.claims;
+  const path = request.nextUrl.pathname;
 
-  const isPublic =
-    path === "/" ||
-    path.startsWith("/welcome") ||
-    path.startsWith("/u/") ||
-    path.startsWith("/p/") ||
-    path.startsWith("/directory") ||
-    path.startsWith("/auth") ||
-    path.startsWith("/terms") ||
-    path.startsWith("/privacy") ||
-    path.startsWith("/takedown");
-
-  if (!user && !isPublic) {
+  if (!user && !isPublic(path)) {
     const url = request.nextUrl.clone();
     url.pathname = "/welcome";
     url.search = "";

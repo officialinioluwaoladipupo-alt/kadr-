@@ -27,11 +27,12 @@ We do not collect your location, your contacts, or your device advertising id.
 Your Profile, Public Projects, Updates, images, Likes counts and Critiques are public. Your contact link shows only to signed-in users. Your email is never public.
 
 ## 4. Where data is stored
-App hosting and database sit in the nearest available region to West Africa at the time of setup. Media sits in Cloudflare R2. Some processing may happen outside Nigeria, including by our hosting and storage providers. Where data leaves Nigeria, we rely on **[transfer basis: adequacy, contract clauses, or consent]** and we record that basis here. **[Counsel to confirm the correct basis and wording.]**
+App hosting and database sit in the nearest available region to West Africa at the time of setup. Thumbnails sit in Supabase Storage. Standard and zoom files sit in Tigris. Some processing may happen outside Nigeria, including by our hosting and storage providers. Where data leaves Nigeria, we rely on **[transfer basis: adequacy, contract clauses, or consent]** and we record that basis here. **[Counsel to confirm the correct basis and wording.]**
 
 ## 5. Who we share with
-- Supabase — database and authentication.
-- Cloudflare — storage and bot protection.
+- Supabase — database, authentication and image thumbnails.
+- Tigris — image storage for larger sizes.
+- Cloudflare — bot protection.
 - Vercel — app hosting.
 - Google — sign-in.
 We do not sell data. We do not pass data to advertisers.

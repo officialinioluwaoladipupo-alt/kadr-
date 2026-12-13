@@ -9,7 +9,7 @@ import { signOut } from "@/lib/data/actions";
 
 export default async function SettingsPage() {
   const viewer = await requireOnboarded();
-  const blocked = await getBlockedProfiles(viewer.handle);
+  const blocked = await getBlockedProfiles(viewer);
 
   return (
     <main className="min-h-dvh pb-28">

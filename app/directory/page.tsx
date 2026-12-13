@@ -166,7 +166,7 @@ export default async function DirectoryPage({
         {!viewer && (
           <p className="mt-6 rounded-sheet border border-white/10 bg-white/[0.03] px-4 py-3 text-[12.5px] text-kadr-muted">
             <Link href="/welcome" className="text-kadr-ink underline decoration-white/20 underline-offset-4">
-              Sign in
+              Create your Profile
             </Link>{" "}
             to follow people and see contact links.
           </p>

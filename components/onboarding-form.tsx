@@ -1,32 +1,101 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
-import { completeOnboarding, type FormState } from "@/lib/data/actions";
-import { ROLES, WORK_TAGS } from "@/lib/lenses";
-import { SHORT_HOST } from "@/lib/site";
+import { useEffect, useState } from "react";
+import { useActionState } from "react";
+import { checkHandle, completeOnboarding, type FormState } from "@/lib/data/actions";
+import { profileShareLabel } from "@/lib/site";
+import { Turnstile } from "./turnstile";
 
 const initial: FormState = {};
 
+const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
+
+function slugName(name: string) {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 20);
+}
+
 export function OnboardingForm({
   initialName,
-  initialHandle,
+  initialInvite,
 }: {
   initialName: string;
-  initialHandle: string;
+  initialInvite: string;
 }) {
   const [state, formAction, pending] = useActionState(completeOnboarding, initial);
-  const [handle, setHandle] = useState(initialHandle);
-  const [openToWork, setOpenToWork] = useState(false);
+  const [name, setName] = useState(initialName === "You" ? "" : initialName);
+  const [handle, setHandle] = useState("");
+  const [handleTouched, setHandleTouched] = useState(false);
+  const [status, setStatus] = useState<"idle" | "checking" | "free" | "taken" | "invalid">(
+    "idle",
+  );
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [age18, setAge18] = useState(false);
+  const [terms, setTerms] = useState(false);
+  const [localError, setLocalError] = useState("");
+
+  useEffect(() => {
+    if (!handleTouched && name) setHandle(slugName(name));
+  }, [handleTouched, name]);
+
+  useEffect(() => {
+    if (handle.length < 3) {
+      setStatus("idle");
+      return;
+    }
+    let live = true;
+    setStatus("checking");
+    const timer = setTimeout(async () => {
+      const result = await checkHandle(handle);
+      if (!live) return;
+      setStatus(!result.valid ? "invalid" : result.available ? "free" : "taken");
+      setSuggestions(result.suggestions);
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [handle]);
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    if (!name.trim()) {
+      event.preventDefault();
+      setLocalError("Add your name.");
+      return;
+    }
+    if (!HANDLE_RE.test(handle)) {
+      event.preventDefault();
+      setLocalError("Handles use 3 to 20 lowercase letters, numbers or underscore.");
+      return;
+    }
+    if (!age18) {
+      event.preventDefault();
+      setLocalError("Kadr is 18+ only. Confirm your age to continue.");
+      return;
+    }
+    if (!terms) {
+      event.preventDefault();
+      setLocalError("Agree to the Terms and the Privacy Policy to continue.");
+      return;
+    }
+    setLocalError("");
+  }
+
+  const error = localError || state.error;
 
   return (
-    <form action={formAction} className="mt-6 space-y-5">
+    <form action={formAction} onSubmit={submit} className="mt-6 space-y-5">
       <Field label="Name" htmlFor="name">
         <input
           id="name"
           name="name"
-          defaultValue={initialName === "You" ? "" : initialName}
-          required
+          value={name}
+          onChange={(event) => setName(event.target.value)}
           maxLength={60}
           autoComplete="name"
           className={inputClass}
@@ -41,10 +110,10 @@ export function OnboardingForm({
             id="handle"
             name="handle"
             value={handle}
-            onChange={(event) =>
-              setHandle(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))
-            }
-            required
+            onChange={(event) => {
+              setHandleTouched(true);
+              setHandle(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""));
+            }}
             minLength={3}
             maxLength={20}
             autoCapitalize="none"
@@ -54,123 +123,85 @@ export function OnboardingForm({
             placeholder="adaeze"
           />
         </div>
-        <p className="mt-1 text-[11.5px] text-kadr-faint">
-          {SHORT_HOST}/@{handle || "yourname"} · lowercase letters, numbers, underscore
+        <p className="mt-1 min-h-4 text-[11.5px] text-kadr-faint">
+          {status === "checking" && "Checking…"}
+          {status === "free" && `${profileShareLabel(handle)} is free.`}
+          {status === "invalid" && "Use 3 to 20 lowercase letters, numbers or underscore."}
+          {status === "taken" && "That handle is taken."}
+          {status === "idle" &&
+            `${profileShareLabel(handle || "yourname")} · lowercase letters, numbers, underscore`}
         </p>
-      </Field>
-
-      <fieldset>
-        <legend className="mb-2 text-[12px] text-kadr-muted">Role</legend>
-        <div className="flex flex-wrap gap-1.5">
-          {ROLES.map((role, index) => (
-            <label
-              key={role}
-              className="cursor-pointer rounded-pill border border-white/10 px-3 py-1.5 text-[13px] text-kadr-muted has-[:checked]:border-transparent has-[:checked]:bg-white has-[:checked]:text-kadr-bg"
-            >
-              <input
-                type="radio"
-                name="role"
-                value={role}
-                defaultChecked={index === 0}
-                className="sr-only"
-              />
-              {role}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="School or firm" htmlFor="affiliation">
-          <input
-            id="affiliation"
-            name="affiliation"
-            maxLength={80}
-            className={inputClass}
-            placeholder="University of Lagos"
-          />
-        </Field>
-        <Field label="City" htmlFor="city">
-          <input
-            id="city"
-            name="city"
-            maxLength={60}
-            className={inputClass}
-            placeholder="Lagos"
-          />
-        </Field>
-      </div>
-
-      <div className="rounded-sheet border border-white/10 bg-white/[0.03] p-4">
-        <label className="flex items-center justify-between gap-3">
-          <span>
-            <span className="block text-[14px]">Open to work</span>
-            <span className="block text-[11.5px] text-kadr-faint">
-              Shows a badge on your Profile.
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            name="openToWork"
-            checked={openToWork}
-            onChange={(event) => setOpenToWork(event.target.checked)}
-            className="h-5 w-5 accent-white"
-          />
-        </label>
-
-        {openToWork && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {WORK_TAGS.map((tag) => (
-              <label
-                key={tag}
-                className="cursor-pointer rounded-pill border border-white/10 px-3 py-1 text-[12px] text-kadr-muted has-[:checked]:border-transparent has-[:checked]:bg-kadr-lime/25 has-[:checked]:text-kadr-ink"
+        {status === "taken" && suggestions.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {suggestions.map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => {
+                  setHandleTouched(true);
+                  setHandle(option);
+                }}
+                className="rounded-pill border border-white/10 px-3 py-1 text-[12px] text-kadr-muted hover:border-white/30 hover:text-kadr-ink"
               >
-                <input type="checkbox" name="workTags" value={tag} className="sr-only" />
-                {tag}
-              </label>
+                @{option}
+              </button>
             ))}
           </div>
         )}
-      </div>
-
-      <Field label="Contact link" htmlFor="contact">
-        <input
-          id="contact"
-          name="contact"
-          type="url"
-          className={inputClass}
-          placeholder="https://your-portfolio.com"
-        />
-        <p className="mt-1 text-[11.5px] text-kadr-faint">
-          One link. Only signed-in people see it.
-        </p>
       </Field>
 
-      <Field label="Bio, optional" htmlFor="bio">
-        <textarea
-          id="bio"
-          name="bio"
-          rows={3}
-          maxLength={280}
-          className={`${inputClass} h-auto resize-none py-2.5`}
-          placeholder="What you work on."
-        />
-      </Field>
+      {initialInvite ? (
+        <input type="hidden" name="invite" value={initialInvite} />
+      ) : (
+        <Field label="Invite code" htmlFor="invite">
+          <input
+            id="invite"
+            name="invite"
+            maxLength={32}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            className={inputClass}
+            placeholder="KADR-XXXX"
+          />
+          <p className="mt-1 text-[11.5px] text-kadr-faint">
+            Beta needs a code. Ask the person who invited you.
+          </p>
+        </Field>
+      )}
 
       <div className="space-y-3 rounded-sheet border border-white/10 bg-white/[0.03] p-4">
         <label className="flex items-start gap-3 text-[13px] text-kadr-muted">
-          <input type="checkbox" name="age18" className="mt-0.5 h-4 w-4 accent-white" />
+          <input
+            type="checkbox"
+            name="age18"
+            checked={age18}
+            onChange={(event) => setAge18(event.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-white"
+          />
           I am 18 or older.
         </label>
         <label className="flex items-start gap-3 text-[13px] text-kadr-muted">
-          <input type="checkbox" name="terms" className="mt-0.5 h-4 w-4 accent-white" />
+          <input
+            type="checkbox"
+            name="terms"
+            checked={terms}
+            onChange={(event) => setTerms(event.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-white"
+          />
           <span>
             I agree to the{" "}
-            <Link href="/terms" className="text-kadr-ink underline decoration-white/20 underline-offset-4">
+            <Link
+              href="/terms"
+              className="text-kadr-ink underline decoration-white/20 underline-offset-4"
+            >
               Terms
             </Link>{" "}
             and the{" "}
-            <Link href="/privacy" className="text-kadr-ink underline decoration-white/20 underline-offset-4">
+            <Link
+              href="/privacy"
+              className="text-kadr-ink underline decoration-white/20 underline-offset-4"
+            >
               Privacy Policy
             </Link>
             .
@@ -178,9 +209,7 @@ export function OnboardingForm({
         </label>
       </div>
 
-      <p aria-live="polite" className="min-h-5 text-[12.5px] text-kadr-pink">
-        {state.error ?? ""}
-      </p>
+      <Turnstile />
 
       <button
         type="submit"
@@ -189,6 +218,10 @@ export function OnboardingForm({
       >
         {pending ? "Creating Profile…" : "Create Profile"}
       </button>
+
+      <p aria-live="polite" className="min-h-5 text-[12.5px] text-kadr-pink">
+        {error}
+      </p>
     </form>
   );
 }

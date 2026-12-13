@@ -6,14 +6,14 @@ import { requireOnboarded } from "@/lib/data/session";
 
 export default async function SavedPage() {
   const viewer = await requireOnboarded();
-  const cards = await getSaved(viewer.handle);
+  const cards = await getSaved(viewer);
 
   return (
     <main className="min-h-dvh pb-28">
       <div className="mx-auto w-full max-w-[620px] px-5 pt-6">
         <h1 className="text-h1">Saved</h1>
         <p className="mt-1 text-[13px] text-kadr-muted">
-          Updates you kept. Collections come later.
+          Updates you saved.
         </p>
 
         {cards.length === 0 ? (

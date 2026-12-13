@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
+import { motion } from "motion/react";
 import {
   Bookmark,
   Check,
@@ -11,6 +13,8 @@ import {
 } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { ReportSheet } from "@/components/report-sheet";
+import { SignInSheet } from "@/components/signin-sheet";
+import { ZoomViewer } from "@/components/zoom-viewer";
 import { toggleLike, toggleSave } from "@/lib/data/actions";
 import type { FeedCard } from "@/lib/data/queries";
 import { compactCount, timeAgo } from "@/lib/format";
@@ -32,7 +36,10 @@ export function UpdateCard({
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [shot, setShot] = useState(0);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [askSignIn, setAskSignIn] = useState(false);
   const [pending, start] = useTransition();
+  const pathname = usePathname();
 
   const projectHref =
     href ?? `/p/${card.author.handle}/${card.project.slug}`;
@@ -40,7 +47,7 @@ export function UpdateCard({
 
   function like() {
     if (!viewer) {
-      window.location.href = "/welcome";
+      setAskSignIn(true);
       return;
     }
     const next = !liked;
@@ -53,7 +60,7 @@ export function UpdateCard({
 
   function save() {
     if (!viewer) {
-      window.location.href = "/welcome";
+      setAskSignIn(true);
       return;
     }
     const next = !saved;
@@ -109,27 +116,44 @@ export function UpdateCard({
 
       <div className="relative mt-3">
         <div
-          className="k-media flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="k-media relative flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onScroll={(event) => {
             const el = event.currentTarget;
             const index = Math.round(el.scrollLeft / el.clientWidth);
             setShot(Math.min(card.images.length - 1, Math.max(0, index)));
           }}
         >
-          {card.images.map((image, index) => (
-            <div
-              key={`${card.id}-${index}`}
-              className="w-full shrink-0 snap-center"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+          {card.images.map((image, index) => {
+            const alt = image.caption ?? `${card.project.title}, image ${index + 1}`;
+            const media = (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={image.src}
-                alt={image.caption ?? `${card.project.title}, image ${index + 1}`}
-                className="aspect-[4/5] w-full bg-kadr-surface2 object-cover"
+                alt={alt}
+                className="aspect-[4/5] w-full bg-kadr-surface2 object-cover transition-transform duration-700 ease-kadr hover:scale-[1.02]"
                 loading="lazy"
               />
-            </div>
-          ))}
+            );
+            return (
+              <div
+                key={`${card.id}-${index}`}
+                className="w-full shrink-0 snap-center"
+              >
+                {image.zoomable ? (
+                  <button
+                    type="button"
+                    onClick={() => setZoom(index)}
+                    aria-label={`Zoom ${alt}`}
+                    className="block w-full text-left"
+                  >
+                    {media}
+                  </button>
+                ) : (
+                  media
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {card.images.length > 1 && (
@@ -174,20 +198,27 @@ export function UpdateCard({
       )}
 
       <footer className="mt-3 flex items-center gap-5 text-[12px] text-kadr-muted">
-        <button
+        <motion.button
           type="button"
           onClick={like}
           disabled={pending}
           aria-pressed={liked}
+          whileTap={{ scale: 0.88 }}
           className="inline-flex items-center gap-1.5 hover:text-kadr-ink"
         >
-          <Heart
-            size={17}
-            strokeWidth={1.6}
-            className={liked ? "fill-kadr-pink text-kadr-pink" : ""}
-          />
+          <motion.span
+            animate={liked ? { scale: [1, 1.45, 1] } : { scale: 1 }}
+            transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
+            className="inline-flex"
+          >
+            <Heart
+              size={17}
+              strokeWidth={1.6}
+              className={liked ? "fill-kadr-pink text-kadr-pink" : ""}
+            />
+          </motion.span>
           {compactCount(Math.max(0, likes))}
-        </button>
+        </motion.button>
 
         <Link
           href={`${projectHref}#critique`}
@@ -225,6 +256,21 @@ export function UpdateCard({
           <ReportSheet targetType="update" targetId={card.id} />
         )}
       </footer>
+
+      <SignInSheet
+        open={askSignIn}
+        title="Sign in to like and save."
+        next={pathname}
+        onClose={() => setAskSignIn(false)}
+      />
+
+      {zoom !== null && card.images[zoom] && (
+        <ZoomViewer
+          src={card.images[zoom].zoomSrc ?? card.images[zoom].src}
+          alt={card.images[zoom].caption ?? card.project.title}
+          onClose={() => setZoom(null)}
+        />
+      )}
     </article>
   );
 }

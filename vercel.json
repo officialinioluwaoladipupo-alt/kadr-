@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/cron/sweep", "schedule": "0 1 * * *" },
+    { "path": "/api/cron/usage", "schedule": "0 2 * * *" }
+  ]
+}

@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Onest } from "next/font/google";
+import { ClickSpark } from "@/components/animated/click-spark";
+import { ScrollProgress } from "@/components/animated/scroll-progress";
 import "@/design-system/tokens.css";
 import "./globals.css";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://getkadr.com";
+import { SITE_URL as siteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -12,12 +13,12 @@ export const metadata: Metadata = {
     template: "%s · Kadr",
   },
   description:
-    "Post the process, not just the render. Share kadr.co/@you and get critique with a lens.",
+    "Post the process, not just the render. Share one link to your work and get critique with a lens.",
   applicationName: "Kadr",
   openGraph: {
     title: "Kadr — architecture process, shared",
     description:
-      "Post the process, not just the render. Share kadr.co/@you and get critique with a lens.",
+      "Post the process, not just the render. Share one link to your work and get critique with a lens.",
     siteName: "Kadr",
     type: "website",
   },
@@ -42,7 +43,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className={`${onest.variable} font-sans antialiased`}>{children}</body>
+      <body className={`${onest.variable} font-sans antialiased`}>
+        <ScrollProgress />
+        {children}
+        <ClickSpark />
+      </body>
     </html>
   );
 }

@@ -54,6 +54,8 @@ export interface Project {
 
 export interface PostImage {
   src: string;
+  /** The large file. Falls back to `src` when there is none. */
+  zoomSrc?: string;
   medium: Medium;
   caption?: string;
   zoomable: boolean;

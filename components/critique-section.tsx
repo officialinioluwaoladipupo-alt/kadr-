@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { CritiqueForm } from "@/components/critique-form";
 import { getCritiques } from "@/lib/data/queries";
+import type { Profile } from "@/lib/data/types";
 import { timeAgo } from "@/lib/format";
 
 export async function CritiqueSection({
@@ -10,11 +11,11 @@ export async function CritiqueSection({
   anchor = false,
 }: {
   updateId: string;
-  viewer?: string;
+  viewer?: Profile;
   /** Only one section on a page may hold the #critique anchor. */
   anchor?: boolean;
 }) {
-  const critiques = await getCritiques(updateId, viewer);
+  const critiques = await getCritiques(updateId);
   const roots = critiques.filter((c) => !c.parentId);
   const replies = (id: string) => critiques.filter((c) => c.parentId === id);
 

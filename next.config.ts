@@ -10,6 +10,26 @@ const nextConfig: NextConfig = {
       allowedOrigins: ["**.agent37.app", "**.freebuff.site"],
     },
   },
+  /**
+   * Small, safe headers for every answer. No frame, no guessed file type,
+   * no extra browser powers, and HTTPS only.
+   */
+  async headers() {
+    const common = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      {
+        key: "Permissions-Policy",
+        value: "camera=(), microphone=(), geolocation=(), payment=()",
+      },
+      {
+        key: "Strict-Transport-Security",
+        value: "max-age=63072000; includeSubDomains; preload",
+      },
+    ];
+    return [{ source: "/:path*", headers: common }];
+  },
 };
 
 export default nextConfig;

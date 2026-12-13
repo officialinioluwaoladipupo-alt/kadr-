@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { Check, Share2 } from "lucide-react";
-import { SHORT_HOST } from "@/lib/site";
+import { profileShareUrl } from "@/lib/site";
 
 export function ShareProfileButton({ handle }: { handle: string }) {
   const [copied, setCopied] = useState(false);
 
   async function share() {
-    const url = `https://${SHORT_HOST}/@${handle}`;
+    const url = profileShareUrl(handle, window.location.origin);
     try {
       if (navigator.share) {
         await navigator.share({ title: `@${handle} on Kadr`, url });

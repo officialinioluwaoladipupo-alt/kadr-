@@ -10,14 +10,18 @@ Fixed strings. Change here first, then in code.
 | Tagline | Kadr: architecture process, shared. |
 | One-line description | Turn process work into a Profile, then get structured critique. |
 | Meta title | Kadr — architecture process, shared |
-| Meta description | Post the process, not just the render. Share `kadr.co/@you` and get critique with a lens. |
+| Meta description | Post the process, not just the render. Share one link to your work and get critique with a lens. |
 
 ## Buttons and actions
 
 | Use | String |
 |---|---|
 | Sign in | Continue with Google |
-| Guest browse | Browse public Profiles |
+| Create account | Create your Profile |
+| Guest browse | See the feed first |
+| Guest action | Sign in to like and save. |
+| Welcome helper | Use your Google account. It takes one minute. |
+| Invite field | Invite code. Beta needs a code. Ask the person who invited you. |
 | Publish | Publish Update |
 | Save draft | Save draft |
 | Like | Like |
@@ -30,6 +34,20 @@ Fixed strings. Change here first, then in code.
 | Report | Report |
 | Block | Block |
 | Delete | Delete |
+
+## Onboarding
+
+| Use | String |
+|---|---|
+| Heading | Create your Profile. |
+| Body | This page is your public portfolio. Name and handle now. The rest can wait. |
+| Handle free | The Profile link is free. |
+| Handle taken | That handle is taken. |
+| Create action | Create Profile |
+| Follow step heading | Follow people who post process. |
+| Follow step body | Their Updates fill your Following feed. You can change this later. |
+| Follow step action | Go to the feed |
+| Profile detail note | Add role, city and bio later in Settings. |
 
 ## Empty states
 

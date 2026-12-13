@@ -161,6 +161,7 @@ Score is pre-computed into a table. Pagination reads that table, so pages stay s
 
 ### 8.3 Contact privacy
 - Contact links show only to signed-in users. Guests see a prompt to sign in.
+- One contact field. A phone number with a country code shows a WhatsApp button, an email shows Email, and any other link shows its domain.
 - Report and Block work in-app on any Profile, Update or Critique.
 
 ### 8.4 Professional and IP safeguards
@@ -218,8 +219,8 @@ Full detail: [media-pipeline.md](media-pipeline.md).
 |---|---|
 | Framework | Next.js `with-supabase` starter, Tailwind, shadcn/ui |
 | Auth and DB | Supabase: Google auth, Postgres, row-level security |
-| Storage | Single Cloudflare R2 bucket at `media.getkadr.com` |
-| Uploads | Uppy with presigned multipart uploads to R2 |
+| Storage | Two stores: Supabase Storage bucket `kadr-thumbs` for thumbnails, Tigris bucket `kadr-media` for standard and zoom files |
+| Uploads | Signed single-part uploads straight from the browser to each store |
 | Compression | `browser-image-compression`, with HEIC fallback |
 | PWA | Serwist |
 | Bot gate | Cloudflare Turnstile (`@marsidev/react-turnstile`) |
@@ -240,8 +241,10 @@ Full detail: [media-pipeline.md](media-pipeline.md).
 ## 12. Infrastructure and cost
 
 ### Capacity
-- 35 users × 150 MB = 5.25 GB worst case. Inside R2's 10 GB free tier.
-- 500 users at about 30% average fill ≈ 22 GB, about $0.20/month overflow. R2 is about $0.015/GB-month with free egress.
+- Thumbnails are about 13% of all bytes and go to Supabase Storage: 1 GB free, then part of the $25/month project.
+- The rest goes to Tigris: 5 GB free, no card, then $0.02/GB-month with no egress fee.
+- 35 users × 150 MB = 5.25 GB worst case, inside both free tiers.
+- 500 users at about 30% average fill ≈ 22 GB. Tigris holds about 19.5 GB of it for about $0.29/month; Supabase Storage would need the paid project for its 2.5 GB.
 - Recompute at each wave. Load test before Wave 3.
 
 ### Cost target
@@ -317,9 +320,10 @@ Definitions and events: [metrics.md](metrics.md).
 | 1 | Paid Supabase tier at Wave 2 or Wave 3 | Owner | Week 8 |
 | 2 | Minors flow: build or not | Owner plus counsel | After launch |
 | 3 | ActivityPub: build or not | Owner | Phase 3 |
-| 4 | Contact link format: URL, mailto or WhatsApp | Owner | Week 2 |
+| 7 | ~~Storage~~ Closed: two stores, thumbnails on Supabase Storage and standard plus zoom on Tigris | Owner | Week 3 |
+| 4 | ~~Contact link format~~ Closed: one field; phone with country code shows WhatsApp, email shows Email, else a link | Owner | Week 2 |
 | 5 | Zoom file cap per Update: fixed 2, or size-based | Owner | Week 5 |
-| 6 | Deletion window: 24 hours or immediate | Owner | Week 9 |
+| 6 | ~~Deletion window~~ Closed: immediate delete through `delete_my_account()` | Owner | Week 9 |
 
 ---
 

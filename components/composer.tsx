@@ -2,17 +2,32 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, ImagePlus, Lock, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ImagePlus, Lock, RotateCw, Trash2, X } from "lucide-react";
 import { publishUpdate } from "@/lib/data/actions";
+import { createClient } from "@/lib/supabase/client";
+import { compressImage } from "@/lib/media/compress";
+import { THUMB_BUCKET, type Rendition, type UploadTarget } from "@/lib/media/keys";
+import { QUOTA_BYTES, formatBytes } from "@/lib/quota";
 import { MEDIUMS } from "@/lib/lenses";
 import type { Medium, Privacy } from "@/lib/data/types";
 
 type DraftImage = {
   id: string;
-  src: string;
+  preview: string;
   medium: Medium;
   caption: string;
   zoomable: boolean;
+  width: number;
+  height: number;
+  thumb: Blob | null;
+  standard: Blob | null;
+  zoom: Blob | null;
+  reloaded: boolean;
+};
+
+type ImageStatus = {
+  state: "uploading" | "done" | "error";
+  note: string;
 };
 
 type ProjectOption = {
@@ -22,32 +37,40 @@ type ProjectOption = {
   privacy: Privacy;
 };
 
-const DRAFT_KEY = "kadr.draft.v1";
+type Uploaded = Record<string, Partial<Record<Rendition, string>>>;
 
-async function shrink(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const max = 1400;
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas is not available.");
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.72);
+const DRAFT_KEY = "kadr.draft.v2";
+const LABELS: Record<Rendition, string> = {
+  thumb: "Thumbnail",
+  standard: "Standard",
+  zoom: "Zoom",
+};
+
+function bytesOf(image: DraftImage): number {
+  return (
+    (image.thumb?.size ?? 0) + (image.standard?.size ?? 0) + (image.zoom?.size ?? 0)
+  );
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function Composer({
   handle,
   projects,
+  usedBytes: initialUsed,
 }: {
   handle: string;
   projects: ProjectOption[];
+  usedBytes: number;
 }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
+  const targets = useRef<Record<string, UploadTarget[]>>({});
+  const uploaded = useRef<Uploaded>({});
 
+  const [draftId, setDraftId] = useState("");
   const [mode, setMode] = useState<"existing" | "new">(
     projects.length ? "existing" : "new",
   );
@@ -56,28 +79,49 @@ export function Composer({
   const [privacy, setPrivacy] = useState<Privacy>("public");
   const [caption, setCaption] = useState("");
   const [images, setImages] = useState<DraftImage[]>([]);
+  const [status, setStatus] = useState<Record<string, ImageStatus>>({});
+  const [usedBytes, setUsedBytes] = useState(initialUsed);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    setDraftId(Math.random().toString(36).slice(2, 12));
     try {
       const raw = localStorage.getItem(DRAFT_KEY);
       if (raw) {
         const draft = JSON.parse(raw) as {
+          draftId?: string;
           mode?: "existing" | "new";
           projectId?: string;
           title?: string;
           privacy?: Privacy;
           caption?: string;
-          images?: DraftImage[];
+          images?: Partial<DraftImage>[];
         };
+        if (draft.draftId) setDraftId(draft.draftId);
         if (draft.mode) setMode(draft.mode);
         if (draft.projectId) setProjectId(draft.projectId);
         if (draft.title) setTitle(draft.title);
         if (draft.privacy) setPrivacy(draft.privacy);
         if (draft.caption) setCaption(draft.caption);
-        if (draft.images?.length) setImages(draft.images);
+        if (draft.images?.length)
+          setImages(
+            draft.images.map((image) => ({
+              id: image.id || Math.random().toString(36).slice(2, 10),
+              preview: image.preview ?? "",
+              medium: (image.medium as Medium) ?? "Hand-drawn",
+              caption: image.caption ?? "",
+              zoomable: Boolean(image.zoomable),
+              width: Number(image.width) || 1200,
+              height: Number(image.height) || 1200,
+              thumb: null,
+              standard: null,
+              zoom: null,
+              reloaded: true,
+            })),
+          );
       }
     } catch {
       /* a broken draft is not worth a message */
@@ -90,41 +134,89 @@ export function Composer({
     try {
       localStorage.setItem(
         DRAFT_KEY,
-        JSON.stringify({ mode, projectId, title, privacy, caption, images }),
+        JSON.stringify({
+          draftId,
+          mode,
+          projectId,
+          title,
+          privacy,
+          caption,
+          images: images.map((image) => ({
+            id: image.id,
+            preview: image.preview,
+            medium: image.medium,
+            caption: image.caption,
+            zoomable: image.zoomable,
+            width: image.width,
+            height: image.height,
+          })),
+        }),
       );
     } catch {
       /* the draft is too large for this browser */
     }
-  }, [ready, mode, projectId, title, privacy, caption, images]);
+  }, [ready, draftId, mode, projectId, title, privacy, caption, images]);
 
-  const bytes = images.reduce((sum, image) => sum + image.src.length, 0);
-  const megabytes = (bytes / 1_000_000).toFixed(1);
+  const draftBytes = images.reduce((sum, image) => sum + bytesOf(image), 0);
+  const totalBytes = usedBytes + draftBytes;
+  const percent = Math.min(100, (totalBytes / QUOTA_BYTES) * 100);
   const zoomCount = images.filter((image) => image.zoomable).length;
+  const tight = totalBytes > QUOTA_BYTES * 0.7;
+
+  function setImageStatus(id: string, next: ImageStatus | null) {
+    setStatus((current) => {
+      const copy = { ...current };
+      if (next) copy[id] = next;
+      else delete copy[id];
+      return copy;
+    });
+  }
 
   async function addFiles(files: FileList | null) {
     if (!files?.length) return;
     setError("");
+    setPreparing(true);
+    const room = 8 - images.length;
+    const chosen = Array.from(files).slice(0, Math.max(0, room));
     const next: DraftImage[] = [];
-    for (const file of Array.from(files).slice(0, 8 - images.length)) {
+
+    for (const file of chosen) {
       if (!file.type.startsWith("image/")) {
         setError("Only JPG, PNG, WebP and HEIC work.");
         continue;
       }
       try {
-        const src = await shrink(file);
+        // One image at a time. Low-memory phones get a smaller zoom file.
+        const compressed = await compressImage(file);
         next.push({
-          id: Math.random().toString(36).slice(2, 9),
-          src,
+          id: Math.random().toString(36).slice(2, 10),
+          preview: compressed.preview,
           medium: "Hand-drawn",
           caption: "",
           zoomable: false,
+          width: compressed.width,
+          height: compressed.height,
+          thumb: compressed.thumb,
+          standard: compressed.standard,
+          zoom: compressed.zoom,
+          reloaded: false,
         });
+        if (compressed.reduced) setError("Zoom quality is reduced on this device.");
       } catch {
         setError("This image did not load. Try another file.");
       }
     }
+
     setImages((current) => [...current, ...next].slice(0, 8));
+    setPreparing(false);
     if (fileRef.current) fileRef.current.value = "";
+  }
+
+  function removeImage(id: string) {
+    setImages((current) => current.filter((item) => item.id !== id));
+    delete targets.current[id];
+    delete uploaded.current[id];
+    setImageStatus(id, null);
   }
 
   function move(index: number, direction: -1 | 1) {
@@ -152,6 +244,135 @@ export function Composer({
     }
     setError("");
     patch(id, { zoomable: !image.zoomable });
+    delete uploaded.current[id];
+    setImageStatus(id, null);
+  }
+
+  /** Ask the server for signed addresses for these images. */
+  async function begin(list: DraftImage[]): Promise<boolean> {
+    const response = await fetch("/api/uploads/begin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        draftId,
+        images: list.map((image) => ({
+          imageId: image.id,
+          zoom: image.zoomable,
+          bytes: bytesOf(image),
+        })),
+      }),
+    });
+    const data = (await response.json().catch(() => null)) as
+      | { error?: string; images?: { imageId: string; targets: UploadTarget[] }[] }
+      | null;
+    if (!response.ok || !data?.images) {
+      setError(data?.error ?? "Could not start the upload. Try again.");
+      return false;
+    }
+    for (const entry of data.images) targets.current[entry.imageId] = entry.targets;
+    return true;
+  }
+
+  /** One PUT, with backoff: 1 s, 2 s, 4 s. */
+  async function put(target: UploadTarget, blob: Blob): Promise<boolean> {
+    for (const wait of [0, 1000, 2000, 4000]) {
+      if (wait) await sleep(wait);
+      try {
+        if (target.store === "supabase") {
+          if (!target.path || !target.token) return false;
+          const supabase = createClient();
+          const { error: uploadError } = await supabase.storage
+            .from(THUMB_BUCKET)
+            .uploadToSignedUrl(target.path, target.token, blob, {
+              contentType: target.contentType,
+            });
+          if (uploadError) throw new Error(uploadError.message);
+        } else {
+          if (!target.url) return false;
+          const response = await fetch(target.url, {
+            method: "PUT",
+            headers: { "Content-Type": target.contentType },
+            body: blob,
+          });
+          if (!response.ok) throw new Error(`Upload failed (${response.status}).`);
+        }
+        return true;
+      } catch {
+        /* try again below */
+      }
+    }
+    return false;
+  }
+
+  /** Upload the files of one image that are still missing. */
+  async function uploadRenditions(
+    image: DraftImage,
+    renditions: Rendition[],
+  ): Promise<boolean> {
+    const list = targets.current[image.id];
+    if (!list) {
+      setError("The upload link expired. Tap Publish again.");
+      return false;
+    }
+    for (const rendition of renditions) {
+      if (uploaded.current[image.id]?.[rendition]) continue;
+      const target = list.find((item) => item.rendition === rendition);
+      const blob =
+        rendition === "thumb"
+          ? image.thumb
+          : rendition === "standard"
+            ? image.standard
+            : image.zoom;
+      if (!target || !blob) {
+        setImageStatus(image.id, {
+          state: "error",
+          note: "This image is missing. Add it again.",
+        });
+        setError("One image is missing from the draft. Add it again.");
+        return false;
+      }
+      setImageStatus(image.id, {
+        state: "uploading",
+        note: `Uploading ${LABELS[rendition].toLowerCase()}…`,
+      });
+      const ok = await put(target, blob);
+      if (!ok) {
+        setImageStatus(image.id, {
+          state: "error",
+          note: "Did not upload. Tap Retry.",
+        });
+        setError("One image did not upload. Tap Retry on that image.");
+        return false;
+      }
+      uploaded.current[image.id] = {
+        ...(uploaded.current[image.id] ?? {}),
+        [rendition]: target.key,
+      };
+    }
+    return true;
+  }
+
+  async function uploadImage(image: DraftImage): Promise<boolean> {
+    // The thumbnail goes first, so the Feed has a picture even if a large
+    // file fails.
+    const thumb = await uploadRenditions(image, ["thumb"]);
+    if (!thumb) return false;
+    const rest: Rendition[] = image.zoomable ? ["standard", "zoom"] : ["standard"];
+    const ok = await uploadRenditions(image, rest);
+    if (ok) setImageStatus(image.id, { state: "done", note: "Uploaded." });
+    return ok;
+  }
+
+  async function retry(id: string) {
+    const image = images.find((item) => item.id === id);
+    if (!image) return;
+    setError("");
+    setImageStatus(id, { state: "uploading", note: "Starting…" });
+    if (!(await begin([image]))) {
+      setImageStatus(id, { state: "error", note: "Could not start. Tap Retry." });
+      return;
+    }
+    await uploadImage(image);
   }
 
   async function publish() {
@@ -164,14 +385,93 @@ export function Composer({
       setError("Give the Project a title.");
       return;
     }
+    if (
+      images.some(
+        (image) => !image.thumb || !image.standard || (image.zoomable && !image.zoom),
+      )
+    ) {
+      setError("Add the images again. A reload clears the files from the draft.");
+      return;
+    }
+    if (totalBytes > QUOTA_BYTES) {
+      setError(
+        "This Update passes your 150 MB. Remove an image or delete an old Update.",
+      );
+      return;
+    }
+
     setBusy(true);
+
+    const pending = images.filter((image) => !uploaded.current[image.id]?.standard);
+    const ids = pending.map((image) => image.id);
+
+    if (pending.length && !(await begin(pending))) {
+      setBusy(false);
+      return;
+    }
+
+    // Thumbnails for every image first, then the large files.
+    for (const image of pending) {
+      if (ids.includes(image.id) && !(await uploadRenditions(image, ["thumb"]))) {
+        setBusy(false);
+        return;
+      }
+    }
+    for (const image of pending) {
+      const rest: Rendition[] = image.zoomable ? ["standard", "zoom"] : ["standard"];
+      if (!(await uploadRenditions(image, rest))) {
+        setBusy(false);
+        return;
+      }
+      setImageStatus(image.id, { state: "done", note: "Uploaded." });
+    }
+
+    const keys = uploaded.current;
+    if (
+      images.some(
+        (image) =>
+          !keys[image.id]?.thumb ||
+          !keys[image.id]?.standard ||
+          (image.zoomable && !keys[image.id]?.zoom),
+      )
+    ) {
+      setError("Some files did not upload. Tap Retry on the image.");
+      setBusy(false);
+      return;
+    }
+
+    const check = await fetch("/api/uploads/complete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        images: images.map((image) => ({
+          imageId: image.id,
+          keyThumb: keys[image.id].thumb,
+          keyStandard: keys[image.id].standard,
+          keyZoom: image.zoomable ? keys[image.id].zoom : null,
+        })),
+      }),
+    });
+    const done = (await check.json().catch(() => null)) as
+      | { error?: string; used?: number; total?: number }
+      | null;
+    if (!check.ok) {
+      setError(done?.error ?? "Could not check the upload. Try again.");
+      setBusy(false);
+      return;
+    }
+    setUsedBytes((done?.used ?? usedBytes) + (done?.total ?? 0));
+
     const result = await publishUpdate({
       projectId: mode === "existing" ? projectId : undefined,
-      newProject:
-        mode === "new" ? { title: title.trim(), privacy } : undefined,
+      newProject: mode === "new" ? { title: title.trim(), privacy } : undefined,
       caption: caption.trim(),
       images: images.map((image) => ({
-        src: image.src,
+        keyThumb: keys[image.id].thumb as string,
+        keyStandard: keys[image.id].standard as string,
+        keyZoom: image.zoomable ? (keys[image.id].zoom as string) : null,
+        width: image.width,
+        height: image.height,
         medium: image.medium,
         caption: image.caption.trim() || undefined,
         zoomable: image.zoomable,
@@ -238,6 +538,9 @@ export function Composer({
               placeholder="Project title"
               className="h-11 w-full rounded-chip border border-white/10 bg-white/[0.04] px-3 text-[14px] placeholder:text-kadr-faint focus:border-white/30 focus:outline-none"
             />
+            <p className="text-[11.5px] text-kadr-faint">
+              A Project groups your Updates. You can rename it later.
+            </p>
             <div className="flex gap-1.5">
               {(["public", "profile_only"] as Privacy[]).map((option) => (
                 <button
@@ -261,95 +564,128 @@ export function Composer({
 
       <section>
         <div className="flex items-baseline justify-between">
-          <h2 className="text-[12px] text-kadr-muted">Images</h2>
+          <h2 className="text-[12px] text-kadr-muted">Images and image type</h2>
           <span className="text-[11px] text-kadr-faint">{images.length}/8</span>
         </div>
 
         <div className="mt-2 space-y-3">
-          {images.map((image, index) => (
-            <div
-              key={image.id}
-              className="rounded-sheet border border-white/10 bg-white/[0.03] p-3"
-            >
-              <div className="flex gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={image.src}
-                  alt=""
-                  className="h-24 w-20 rounded-chip object-cover"
-                />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      value={image.medium}
-                      onChange={(event) =>
-                        patch(image.id, { medium: event.target.value as Medium })
-                      }
-                      className="h-8 min-w-0 flex-1 rounded-chip border border-white/10 bg-kadr-surface px-2 text-[12px] focus:outline-none"
-                    >
-                      {MEDIUMS.map((medium) => (
-                        <option key={medium} value={medium}>
-                          {medium}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => move(index, -1)}
-                      aria-label="Move image up"
-                      className="k-btn k-btn--ghost h-8 w-8 !px-0"
-                    >
-                      <ArrowUp size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => move(index, 1)}
-                      aria-label="Move image down"
-                      className="k-btn k-btn--ghost h-8 w-8 !px-0"
-                    >
-                      <ArrowDown size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setImages((current) => current.filter((item) => item.id !== image.id))
-                      }
-                      aria-label="Remove image"
-                      className="k-btn k-btn--ghost h-8 w-8 !px-0 text-kadr-pink"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                  <input
-                    value={image.caption}
-                    onChange={(event) => patch(image.id, { caption: event.target.value })}
-                    maxLength={140}
-                    placeholder="Caption, optional"
-                    className="h-8 w-full rounded-chip border border-white/10 bg-white/[0.04] px-2 text-[12px] placeholder:text-kadr-faint focus:outline-none"
+          {images.map((image, index) => {
+            const state = status[image.id];
+            return (
+              <div
+                key={image.id}
+                className="rounded-sheet border border-white/10 bg-white/[0.03] p-3"
+              >
+                <div className="flex gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={image.preview}
+                    alt=""
+                    className="h-24 w-20 rounded-chip bg-kadr-surface2 object-cover"
                   />
-                  <label className="flex items-center gap-2 text-[11.5px] text-kadr-muted">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        aria-label="Image type"
+                        value={image.medium}
+                        onChange={(event) =>
+                          patch(image.id, { medium: event.target.value as Medium })
+                        }
+                        className="h-8 min-w-0 flex-1 rounded-chip border border-white/10 bg-kadr-surface px-2 text-[12px] focus:outline-none"
+                      >
+                        {MEDIUMS.map((medium) => (
+                          <option key={medium} value={medium}>
+                            {medium}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => move(index, -1)}
+                        aria-label="Move image up"
+                        className="k-btn k-btn--ghost h-8 w-8 !px-0"
+                      >
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => move(index, 1)}
+                        aria-label="Move image down"
+                        className="k-btn k-btn--ghost h-8 w-8 !px-0"
+                      >
+                        <ArrowDown size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeImage(image.id)}
+                        aria-label="Remove image"
+                        className="k-btn k-btn--ghost h-8 w-8 !px-0 text-kadr-pink"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                     <input
-                      type="checkbox"
-                      checked={image.zoomable}
-                      onChange={() => toggleZoom(image.id)}
-                      className="h-4 w-4 accent-white"
+                      value={image.caption}
+                      onChange={(event) => patch(image.id, { caption: event.target.value })}
+                      maxLength={140}
+                      placeholder="Caption, optional"
+                      className="h-8 w-full rounded-chip border border-white/10 bg-white/[0.04] px-2 text-[12px] placeholder:text-kadr-faint focus:outline-none"
                     />
-                    Zoomable drawing
-                  </label>
+                    <label className="flex items-center gap-2 text-[11.5px] text-kadr-muted">
+                      <input
+                        type="checkbox"
+                        checked={image.zoomable}
+                        onChange={() => toggleZoom(image.id)}
+                        className="h-4 w-4 accent-white"
+                      />
+                      Zoomable drawing
+                    </label>
+                  </div>
                 </div>
+
+                {image.reloaded && !image.thumb && (
+                  <p className="mt-2 text-[11.5px] text-kadr-pink">
+                    A reload clears the file. Remove this image and add it again.
+                  </p>
+                )}
+                {state && (
+                  <div className="mt-2 flex items-center gap-2 text-[11.5px]">
+                    <span
+                      className={
+                        state.state === "error"
+                          ? "text-kadr-pink"
+                          : state.state === "done"
+                            ? "text-kadr-lime"
+                            : "text-kadr-muted"
+                      }
+                    >
+                      {state.note}
+                    </span>
+                    {state.state === "error" && (
+                      <button
+                        type="button"
+                        onClick={() => void retry(image.id)}
+                        className="inline-flex items-center gap-1 rounded-pill border border-white/15 px-2 py-0.5 text-[11px]"
+                      >
+                        <RotateCw size={11} /> Retry
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {images.length < 8 && (
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="mt-3 flex h-24 w-full flex-col items-center justify-center gap-1 rounded-sheet border border-dashed border-white/15 text-[12.5px] text-kadr-muted hover:border-white/30"
+            disabled={preparing || busy}
+            className="mt-3 flex h-24 w-full flex-col items-center justify-center gap-1 rounded-sheet border border-dashed border-white/15 text-[12.5px] text-kadr-muted hover:border-white/30 disabled:opacity-50"
           >
             <ImagePlus size={20} strokeWidth={1.5} />
-            Add from camera or gallery
+            {preparing ? "Preparing images…" : "Add from camera or gallery"}
           </button>
         )}
         <input
@@ -361,7 +697,8 @@ export function Composer({
           onChange={(event) => void addFiles(event.target.files)}
         />
         <p className="mt-2 text-[11px] text-kadr-faint">
-          Zoom files can be saved by anyone who views them. Use Profile only if that matters.
+          Photos are made smaller on this phone before they go up. Zoom files can be
+          saved by anyone who views them. Use Profile only if that matters.
         </p>
       </section>
 
@@ -381,13 +718,14 @@ export function Composer({
         <div className="mt-1 flex justify-between text-[11px] text-kadr-faint">
           <span>{caption.length}/600</span>
           <span>
-            {megabytes} MB · 150 MB storage
+            {formatBytes(totalBytes)} of 150 MB used
+            {draftBytes > 0 ? ` · ${formatBytes(draftBytes)} in this draft` : ""}
           </span>
         </div>
         <div className="mt-2 h-1 overflow-hidden rounded-pill bg-white/10">
           <div
-            className="h-full rounded-pill bg-kadr-lime"
-            style={{ width: `${Math.min(100, (bytes / 150_000_000) * 100 + 2)}%` }}
+            className={`h-full rounded-pill ${tight ? "bg-kadr-pink" : "bg-kadr-lime"}`}
+            style={{ width: `${Math.max(percent, 1)}%` }}
           />
         </div>
       </section>
@@ -403,16 +741,17 @@ export function Composer({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={publish}
-          disabled={busy}
+          onClick={() => void publish()}
+          disabled={busy || preparing}
           className="k-btn k-btn--primary h-11 flex-1 text-[14px] disabled:opacity-50"
         >
-          {busy ? "Publishing…" : "Publish Update"}
+          {busy ? "Uploading…" : "Publish Update"}
         </button>
         <button
           type="button"
           onClick={() => router.push(`/u/${handle}`)}
-          className="k-btn h-11 !px-4 text-[13px]"
+          disabled={busy}
+          className="k-btn h-11 !px-4 text-[13px] disabled:opacity-50"
         >
           <X size={14} /> Close
         </button>

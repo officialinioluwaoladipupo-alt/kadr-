@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|---|
 | 1 | Account and sign-in | Email, Google id, handle, name | All users | Run accounts | Contract | Life of account |
 | 2 | Public Profile | Name, handle, role, affiliation, city, avatar | All users | Discovery | Contract | Life of account |
-| 3 | Contact link | One URL | Users who add it | Recruitment contact | Consent | Until removed |
+| 3 | Contact | One phone number, email or link | Users who add it | Recruitment contact | Consent | Until removed |
 | 4 | Content hosting | Images, captions, Medium tags | Creators | Core service | Contract | Until deleted, 30 days in backup |
 | 5 | Social actions | Likes, Saves, Critiques, follows | All users | Core service | Contract | Life of account |
 | 6 | Consent record | Version, time, hashed IP | All users | Proof of consent | Legal duty | 6 years |
@@ -26,7 +26,8 @@ Hosting, database and storage providers may process data outside Nigeria. Record
 | Provider | Service | Region | Transfer basis |
 |---|---|---|---|
 | Supabase | DB and auth | **[verify]** | **[counsel to confirm]** |
-| Cloudflare | R2, Turnstile | Global | **[counsel to confirm]** |
+| Cloudflare | Turnstile | Global | **[counsel to confirm]** |
+| Tigris | Image storage, standard and zoom sizes | Global | **[counsel to confirm]** |
 | Vercel | Hosting | Global edge | **[counsel to confirm]** |
 | Google | OAuth | Global | **[counsel to confirm]** |
 

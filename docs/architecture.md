@@ -9,9 +9,10 @@ Browser (PWA, Next.js App Router)
   |
   |-- Supabase Auth (Google OAuth)
   |-- Supabase Postgres (RLS on every table)
-  |-- Edge/server actions: invite redemption, quota check, presign
+  |-- Edge/server actions: invite redemption, quota check, sign upload URLs
   |
-  |-- Cloudflare R2 (media.getkadr.com), presigned PUT from the browser
+  |-- Supabase Storage (kadr-thumbs), signed PUT for thumbnails
+  |-- Tigris (media.getkadr.com later), signed PUT for standard and zoom files
   |-- Cloudflare Turnstile (bot gate)
   |-- Serwist (service worker, offline shell)
 ```
@@ -26,8 +27,8 @@ Deploy: Vercel for the app. Supabase region: the nearest available to West Afric
 | UI | Tailwind plus shadcn/ui | Tokens from `design-system/` |
 | Auth | Supabase Auth, Google only | No email or password in Phase 1 |
 | DB | Supabase Postgres | RLS on, policies in `rls-matrix.md` |
-| Media | Cloudflare R2, one bucket | Public read through the custom domain |
-| Upload | Uppy plus presigned multipart | Resumable |
+| Media | Two stores: Supabase Storage for thumbnails, Tigris for standard and zoom | Public read on both |
+| Upload | Signed single-part PUT from the browser | One file, one request |
 | Compression | `browser-image-compression` | On device, sequential |
 | PWA | Serwist | Offline shell, cached feed page |
 | Feed data | TanStack Query `useInfiniteQuery` | Keyset pagination |
@@ -50,8 +51,8 @@ Deploy: Vercel for the app. Supabase region: the nearest available to West Afric
 
 ### Write: publish an Update
 1. Composer compresses images one at a time, to 2400 px longest edge (1600 px on low-memory devices).
-2. Client asks a server action for presigned URLs. The action checks: session, quota, image count, invite state, kill switch.
-3. Client uploads each image with Uppy. Retry per file.
+2. Client asks a server action for signed upload URLs. The action checks: session, quota, image count, invite state, kill switch.
+3. Client uploads each file to its store: thumbnail to Supabase Storage, standard and zoom to Tigris. Retry per file.
 4. Client posts the Update metadata with the object keys.
 5. Server action checks object existence and size, then writes `updates`, `images`, and `usage`.
 6. Orphan objects older than 24 hours are removed by the cleanup job.
@@ -79,16 +80,21 @@ Takedown purges the tag and the CDN object.
 |---|---|
 | `getkadr.com` | App. All pages. |
 | `kadr.co` | Redirect only. `/@username` serves the Profile; everything else 301s to `getkadr.com`. |
-| `media.getkadr.com` | R2 public read domain |
+| `media.getkadr.com` | Public read domain for the Tigris bucket, when the domain exists |
 
-`kadr.co/@username` is resolved by a route handler on `kadr.co` that rewrites to the Profile route and sets the canonical URL to `getkadr.com/u/username`.
+`/@username` works on the app host. The proxy rewrites it to `/u/username` without a redirect, so the address bar keeps the short form. The Profile page sets its canonical URL to `/u/username`.
+
+`profileShareUrl()` in `lib/site.ts` builds the share link. It uses `NEXT_PUBLIC_SHORT_URL` when that host differs from `NEXT_PUBLIC_SITE_URL`, else `/@username` on the site host.
+
+The `kadr.co` domain is not connected yet. Point it at the app and set the short URL when the domain is bought.
 
 ## 6. Failure behaviour
 
 | Failure | Behaviour |
 |---|---|
 | Supabase paused | Static pages still serve; banner says writes are paused |
-| R2 down | Images fail with placeholders; text still renders |
+| Tigris down | Standard and zoom images fail with placeholders; thumbnails and text still render |
+| Supabase Storage down | Thumbnails fail; the page still shows text |
 | Turnstile down | Sign-in blocked with a retry path; no bypass |
 | Quota service error | Fail closed: block publish, show retry |
 | Cron missed | Cleanup runs next day; orphan count alert after 2 misses |

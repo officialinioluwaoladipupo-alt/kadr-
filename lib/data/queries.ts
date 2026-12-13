@@ -1,5 +1,15 @@
-import { read } from "./store";
-import type { Critique, Db, Lens, Medium, Privacy, Profile, Project } from "./types";
+import {
+  PROFILE_COLUMNS,
+  mediumFromDb,
+  profileRowByHandle,
+  roleFromDb,
+  serverClient,
+  toProfile,
+  lensFromDb,
+  type ProfileRow,
+} from "./db";
+import { mediaUrl } from "../media/keys";
+import type { Critique, Lens, Medium, Privacy, Profile, Project } from "./types";
 
 export interface Author {
   handle: string;
@@ -13,7 +23,13 @@ export interface FeedCard {
   author: Author;
   project: { slug: string; title: string; privacy: Privacy };
   caption: string;
-  images: { src: string; medium: Medium; caption?: string; zoomable: boolean }[];
+  images: {
+    src: string;
+    zoomSrc?: string;
+    medium: Medium;
+    caption?: string;
+    zoomable: boolean;
+  }[];
   createdAt: string;
   likeCount: number;
   saveCount: number;
@@ -38,75 +54,202 @@ export interface ProfileView {
   isSelf: boolean;
 }
 
-function isBlocked(db: Db, a: string, b: string): boolean {
-  return db.blocks.includes(`${a}:${b}`) || db.blocks.includes(`${b}:${a}`);
+interface OwnerRow {
+  handle: string;
+  display_name: string;
+  role: string;
+  city: string | null;
 }
 
-function authorOf(db: Db, handle: string): Author {
-  const p = db.profiles.find((row) => row.handle === handle);
+interface ImageRow {
+  position: number;
+  key_thumb: string;
+  key_standard: string;
+  key_zoom: string | null;
+  medium: string;
+  caption: string | null;
+}
+
+interface CardRow {
+  id: string;
+  caption: string;
+  published_at: string;
+  like_count: number;
+  save_count: number;
+  critique_count: number;
+  project: {
+    slug: string;
+    title: string;
+    privacy: Privacy;
+    owner: OwnerRow | null;
+  } | null;
+  images: ImageRow[] | null;
+}
+
+interface ProjectRow {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string | null;
+  privacy: Privacy;
+  pinned_rank: number | null;
+  updated_at: string;
+  created_at: string;
+  updates?: { published_at: string; images: ImageRow[] | null }[];
+}
+
+const CARD_SELECT = `id,caption,published_at,like_count,save_count,critique_count,
+  project:projects!inner(slug,title,privacy,owner:profiles!projects_owner_id_fkey(handle,display_name,role,city)),
+  images(position,key_thumb,key_standard,key_zoom,medium,caption)`;
+
+function toAuthor(owner: OwnerRow | null): Author | null {
+  if (!owner) return null;
   return {
-    handle,
-    name: p?.name ?? handle,
-    role: p?.role ?? "",
-    city: p?.city,
+    handle: owner.handle,
+    name: owner.display_name,
+    role: roleFromDb(owner.role),
+    city: owner.city ?? undefined,
   };
 }
 
-function projectOf(db: Db, id: string): Project | undefined {
-  return db.projects.find((p) => p.id === id);
-}
-
-function toCard(db: Db, updateId: string, viewer?: string): FeedCard | null {
-  const update = db.updates.find((u) => u.id === updateId);
-  if (!update) return null;
-  const project = projectOf(db, update.projectId);
-  if (!project) return null;
-  const visible =
-    project.privacy === "public" || Boolean(viewer);
-  if (!visible) return null;
-  if (viewer && viewer !== project.ownerHandle && isBlocked(db, viewer, project.ownerHandle)) {
-    return null;
-  }
-  return {
-    id: update.id,
-    author: authorOf(db, update.authorHandle),
-    project: { slug: project.slug, title: project.title, privacy: project.privacy },
-    caption: update.caption,
-    images: update.images,
-    createdAt: update.createdAt,
-    likeCount: db.likes.filter((key) => key.endsWith(`:${update.id}`)).length,
-    saveCount: db.saves.filter((key) => key.endsWith(`:${update.id}`)).length,
-    critiqueCount: db.critiques.filter((c) => c.updateId === update.id).length,
-    liked: Boolean(viewer && db.likes.includes(`${viewer}:${update.id}`)),
-    saved: Boolean(viewer && db.saves.includes(`${viewer}:${update.id}`)),
-  };
-}
-
-function allCards(db: Db, viewer?: string): FeedCard[] {
-  return db.updates
+function toImages(rows: ImageRow[] | null) {
+  return (rows ?? [])
     .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((u) => toCard(db, u.id, viewer))
-    .filter((c): c is FeedCard => Boolean(c));
+    .sort((a, b) => a.position - b.position)
+    .map((image) => ({
+      src: mediaUrl(image.key_standard),
+      zoomSrc: image.key_zoom
+        ? mediaUrl(image.key_zoom)
+        : mediaUrl(image.key_standard),
+      medium: mediumFromDb(image.medium),
+      caption: image.caption ?? undefined,
+      zoomable: Boolean(image.key_zoom),
+    }));
 }
+
+function toCard(row: CardRow): FeedCard | null {
+  const author = toAuthor(row.project?.owner ?? null);
+  if (!author || !row.project) return null;
+  return {
+    id: row.id,
+    author,
+    project: {
+      slug: row.project.slug,
+      title: row.project.title,
+      privacy: row.project.privacy,
+    },
+    caption: row.caption,
+    images: toImages(row.images),
+    createdAt: row.published_at,
+    likeCount: row.like_count,
+    saveCount: row.save_count,
+    critiqueCount: row.critique_count,
+    liked: false,
+    saved: false,
+  };
+}
+
+/** Mark the cards the viewer liked or saved. */
+async function markViewer(cards: FeedCard[], viewerId?: string) {
+  if (!viewerId || cards.length === 0) return cards;
+  const supabase = await serverClient();
+  const ids = cards.map((card) => card.id);
+  const [{ data: likes }, { data: saves }] = await Promise.all([
+    supabase.from("likes").select("update_id").eq("user_id", viewerId).in("update_id", ids),
+    supabase.from("saves").select("update_id").eq("user_id", viewerId).in("update_id", ids),
+  ]);
+  const liked = new Set((likes ?? []).map((row) => row.update_id as string));
+  const saved = new Set((saves ?? []).map((row) => row.update_id as string));
+  return cards.map((card) => ({
+    ...card,
+    liked: liked.has(card.id),
+    saved: saved.has(card.id),
+  }));
+}
+
+async function loadCards(
+  query: (supabase: Awaited<ReturnType<typeof serverClient>>) =>
+    PromiseLike<{ data: unknown }>,
+  viewerId?: string,
+): Promise<FeedCard[]> {
+  const supabase = await serverClient();
+  const { data } = await query(supabase);
+  const cards = ((data ?? []) as CardRow[])
+    .map(toCard)
+    .filter((card): card is FeedCard => Boolean(card));
+  return markViewer(cards, viewerId);
+}
+
+export const FEED_PAGE = 12;
 
 export async function getFeed(
-  viewer?: string,
+  viewer?: Profile,
   tab: "explore" | "following" = "explore",
-): Promise<{ cards: FeedCard[]; needsCritique: FeedCard[]; following: string[] }> {
-  return read((db) => {
-    let cards = allCards(db, viewer);
-    if (tab === "following" && viewer) {
-      const followed = db.follows
-        .filter((pair) => pair.startsWith(`${viewer}:`))
-        .map((pair) => pair.split(":")[1]);
-      cards = cards.filter((card) => followed.includes(card.author.handle));
-    }
-    const needsCritique = allCards(db, viewer)
-      .filter((card) => card.critiqueCount === 0)
-      .slice(0, 5);
-    return { cards, needsCritique, following: [] };
-  });
+  page = 0,
+): Promise<{
+  cards: FeedCard[];
+  needsCritique: FeedCard[];
+  following: string[];
+  hasMore: boolean;
+}> {
+  const from = Math.max(0, page) * FEED_PAGE;
+  const supabase = await serverClient();
+  let followed: string[] = [];
+  if (viewer) {
+    const { data } = await supabase
+      .from("follows")
+      .select("followee_id")
+      .eq("follower_id", viewer.id);
+    followed = (data ?? []).map((row) => row.followee_id as string);
+  }
+
+  const cards =
+    tab === "following" && viewer
+      ? followed.length
+        ? await loadCards(
+            (sb) =>
+              sb
+                .from("updates")
+                .select(CARD_SELECT)
+                .is("deleted_at", null)
+                .in("author_id", followed)
+                .order("published_at", { ascending: false })
+                .range(from, from + FEED_PAGE - 1),
+            viewer.id,
+          )
+        : []
+      : await loadCards(
+          (sb) =>
+            sb
+              .from("updates")
+              .select(CARD_SELECT)
+              .is("deleted_at", null)
+              .order("published_at", { ascending: false })
+              .range(from, from + FEED_PAGE - 1),
+          viewer?.id,
+        );
+
+  const needsCritique =
+    from === 0
+      ? await loadCards(
+          (sb) =>
+            sb
+              .from("updates")
+              .select(CARD_SELECT)
+              .is("deleted_at", null)
+              .eq("critique_count", 0)
+              .order("published_at", { ascending: false })
+              .limit(5),
+          viewer?.id,
+        )
+      : [];
+
+  return {
+    cards,
+    needsCritique,
+    following: followed,
+    hasMore: cards.length === FEED_PAGE,
+  };
 }
 
 export async function getDirectory(filters: {
@@ -116,28 +259,26 @@ export async function getDirectory(filters: {
   affiliation?: string;
   openToWork?: boolean;
 }): Promise<Profile[]> {
-  return read((db) =>
-    db.profiles
-      .filter((p) => p.onboardedAt)
-      .filter((p) => {
-        if (filters.q) {
-          const q = filters.q.toLowerCase();
-          if (
-            !p.name.toLowerCase().includes(q) &&
-            !p.handle.toLowerCase().includes(q) &&
-            !(p.affiliation ?? "").toLowerCase().includes(q)
-          ) {
-            return false;
-          }
-        }
-        if (filters.role && p.role !== filters.role) return false;
-        if (filters.city && p.city !== filters.city) return false;
-        if (filters.openToWork && !p.openToWork) return false;
-        if (filters.affiliation && p.affiliation !== filters.affiliation) return false;
-        return true;
-      })
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  );
+  const supabase = await serverClient();
+  let query = supabase
+    .from("profiles")
+    .select(PROFILE_COLUMNS)
+    .not("onboarded_at", "is", null)
+    .order("display_name");
+
+  if (filters.q) {
+    const q = filters.q.replace(/[,%()]/g, " ").trim();
+    query = query.or(
+      `display_name.ilike.%${q}%,handle.ilike.%${q}%,affiliation.ilike.%${q}%`,
+    );
+  }
+  if (filters.role) query = query.eq("role", filters.role.toLowerCase());
+  if (filters.city) query = query.eq("city", filters.city);
+  if (filters.affiliation) query = query.eq("affiliation", filters.affiliation);
+  if (filters.openToWork) query = query.eq("open_to_work", true);
+
+  const { data } = await query.limit(200);
+  return ((data ?? []) as ProfileRow[]).map(toProfile);
 }
 
 export async function getDirectoryOptions(): Promise<{
@@ -145,173 +286,307 @@ export async function getDirectoryOptions(): Promise<{
   cities: string[];
   affiliations: string[];
 }> {
-  return read((db) => {
-    const people = db.profiles.filter((p) => p.onboardedAt);
-    const unique = (values: (string | undefined)[]) =>
-      Array.from(new Set(values.filter((v): v is string => Boolean(v)))).sort();
-    return {
-      roles: unique(people.map((p) => p.role)),
-      cities: unique(people.map((p) => p.city)),
-      affiliations: unique(people.map((p) => p.affiliation)),
-    };
-  });
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("profiles")
+    .select("role,city,affiliation")
+    .not("onboarded_at", "is", null)
+    .limit(500);
+  const rows = (data ?? []) as {
+    role: string;
+    city: string | null;
+    affiliation: string | null;
+  }[];
+  const unique = (values: (string | null)[]) =>
+    Array.from(new Set(values.filter((v): v is string => Boolean(v)))).sort();
+  return {
+    roles: unique(rows.map((row) => roleFromDb(row.role))),
+    cities: unique(rows.map((row) => row.city)),
+    affiliations: unique(rows.map((row) => row.affiliation)),
+  };
 }
 
 export async function getProfile(
   handle: string,
-  viewer?: string,
+  viewer?: Profile,
 ): Promise<ProfileView | null> {
-  return read((db) => {
-    const profile = db.profiles.find((p) => p.handle === handle);
-    if (!profile || !profile.onboardedAt) return null;
-    if (viewer && viewer !== handle && isBlocked(db, viewer, handle)) return null;
+  const row = await profileRowByHandle(handle);
+  if (!row || !row.onboarded_at) return null;
+  const supabase = await serverClient();
 
-    const projects = db.projects
-      .filter((p) => p.ownerHandle === handle)
-      .filter((p) => p.privacy === "public" || Boolean(viewer))
-      .sort((a, b) => {
-        if (a.pinned && b.pinned) return a.pinned - b.pinned;
-        if (a.pinned) return -1;
-        if (b.pinned) return 1;
-        return b.updatedAt.localeCompare(a.updatedAt);
-      })
-      .map((p) => ({
-        ...p,
-        owner: authorOf(db, handle),
-        updateCount: db.updates.filter((u) => u.projectId === p.id).length,
-        cover: p.cover ?? db.updates.find((u) => u.projectId === p.id)?.images[0]?.src,
-      }));
+  const [{ data: projectData }, updates, stats, followed] = await Promise.all([
+    supabase
+      .from("projects")
+      .select(
+        "id,slug,title,summary,privacy,pinned_rank,updated_at,created_at,updates(published_at,images(position,key_thumb,key_standard,key_zoom,medium,caption))",
+      )
+      .eq("owner_id", row.id)
+      .is("deleted_at", null),
+    loadCards(
+      (sb) =>
+        sb
+          .from("updates")
+          .select(CARD_SELECT)
+          .is("deleted_at", null)
+          .eq("author_id", row.id)
+          .order("published_at", { ascending: false })
+          .limit(40),
+      viewer?.id,
+    ),
+    supabase
+      .from("profile_stats")
+      .select("followers,following")
+      .eq("user_id", row.id)
+      .maybeSingle(),
+    viewer
+      ? supabase
+          .from("follows")
+          .select("followee_id")
+          .eq("follower_id", viewer.id)
+          .eq("followee_id", row.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
-    const updates = db.updates
-      .filter((u) => u.authorHandle === handle)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((u) => toCard(db, u.id, viewer))
-      .filter((c): c is FeedCard => Boolean(c));
+  const owner = toAuthor(row as unknown as OwnerRow) as Author;
+  const projects: ProjectView[] = ((projectData ?? []) as ProjectRow[])
+    .map((project) => {
+      const updatesForProject = (project.updates ?? [])
+        .slice()
+        .sort((a, b) => b.published_at.localeCompare(a.published_at));
+      const cover =
+        toImages(updatesForProject[0]?.images ?? null)[0]?.src ?? undefined;
+      return {
+        id: project.id,
+        ownerHandle: row.handle,
+        slug: project.slug,
+        title: project.title,
+        summary: project.summary ?? undefined,
+        privacy: project.privacy,
+        pinned: project.pinned_rank,
+        cover,
+        createdAt: project.created_at,
+        updatedAt: project.updated_at,
+        owner,
+        updateCount: (project.updates ?? []).length,
+      };
+    })
+    .sort((a, b) => {
+      if (a.pinned && b.pinned) return a.pinned - b.pinned;
+      if (a.pinned) return -1;
+      if (b.pinned) return 1;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
 
-    return {
-      profile,
-      projects,
-      updates,
-      followers: db.follows.filter((pair) => pair.endsWith(`:${handle}`)).length,
-      following: db.follows.filter((pair) => pair.startsWith(`${handle}:`)).length,
-      isFollowing: Boolean(viewer && db.follows.includes(`${viewer}:${handle}`)),
-      isSelf: viewer === handle,
-    };
-  });
+  const statsRow = stats.data as { followers: number; following: number } | null;
+
+  // The contact value comes from the signed-in-only view, never from the
+  // public Profile row. A guest gets no value.
+  const contact = viewer
+    ? (
+        await supabase
+          .from("profiles_contact")
+          .select("contact_url")
+          .eq("id", row.id)
+          .maybeSingle()
+      ).data
+    : null;
+
+  return {
+    profile: { ...toProfile(row), contact: contact?.contact_url ?? undefined },
+    projects,
+    updates,
+    followers: Number(statsRow?.followers ?? 0),
+    following: Number(statsRow?.following ?? 0),
+    isFollowing: Boolean(followed.data),
+    isSelf: viewer?.handle === row.handle,
+  };
 }
 
 export async function getProjectBySlug(
   ownerHandle: string,
   slug: string,
-  viewer?: string,
+  viewer?: Profile,
 ): Promise<{
   project: Project;
   owner: Profile;
   cards: FeedCard[];
   canView: boolean;
 } | null> {
-  return read((db) => {
-    const project = db.projects.find(
-      (p) => p.ownerHandle === ownerHandle && p.slug === slug,
-    );
-    if (!project) return null;
-    const owner = db.profiles.find((p) => p.handle === ownerHandle);
-    if (!owner) return null;
-    const canView = project.privacy === "public" || Boolean(viewer);
-    const blocked = Boolean(viewer && viewer !== ownerHandle && isBlocked(db, viewer, ownerHandle));
-    if (!canView || blocked) return null;
-    const cards = db.updates
-      .filter((u) => u.projectId === project.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((u) => toCard(db, u.id, viewer))
-      .filter((c): c is FeedCard => Boolean(c));
-    const cover =
-      project.cover ?? cards[0]?.images[0]?.src;
-    return { project: { ...project, cover }, owner, cards, canView };
-  });
+  const ownerRow = await profileRowByHandle(ownerHandle);
+  if (!ownerRow) return null;
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("projects")
+    .select("id,slug,title,summary,privacy,pinned_rank,updated_at,created_at")
+    .eq("owner_id", ownerRow.id)
+    .eq("slug", slug)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as ProjectRow;
+
+  const cards = await loadCards(
+    (sb) =>
+      sb
+        .from("updates")
+        .select(CARD_SELECT)
+        .is("deleted_at", null)
+        .eq("project_id", row.id)
+        .order("published_at", { ascending: false })
+        .limit(40),
+    viewer?.id,
+  );
+
+  return {
+    project: {
+      id: row.id,
+      ownerHandle: ownerRow.handle,
+      slug: row.slug,
+      title: row.title,
+      summary: row.summary ?? undefined,
+      privacy: row.privacy,
+      pinned: row.pinned_rank,
+      cover: cards[0]?.images[0]?.src,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    },
+    owner: toProfile(ownerRow),
+    cards,
+    canView: true,
+  };
 }
 
 export interface CritiqueView extends Critique {
   author: Author;
 }
 
-export async function getCritiques(
-  updateId: string,
-  viewer?: string,
-): Promise<CritiqueView[]> {
-  return read((db) => {
-    const update = db.updates.find((u) => u.id === updateId);
-    if (!update) return [];
-    const project = projectOf(db, update.projectId);
-    if (!project) return [];
-    return db.critiques
-      .filter((c) => c.updateId === updateId)
-      // Hide blocked authors. A signed-in viewer still sees their own critiques.
-      .filter((c) => !viewer || !isBlocked(db, viewer, c.authorHandle))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map((c) => ({ ...c, author: authorOf(db, c.authorHandle) }));
-  });
+export async function getCritiques(updateId: string): Promise<CritiqueView[]> {
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("critiques")
+    .select(
+      "id,update_id,body,lens,parent_id,created_at,author:profiles!critiques_author_id_fkey(handle,display_name,role,city)",
+    )
+    .eq("update_id", updateId)
+    .is("deleted_at", null)
+    .order("created_at");
+  const rows = (data ?? []) as unknown as {
+    id: string;
+    update_id: string;
+    body: string;
+    lens: string | null;
+    parent_id: string | null;
+    created_at: string;
+    author: OwnerRow | null;
+  }[];
+  const result: CritiqueView[] = [];
+  for (const row of rows) {
+    const author = toAuthor(row.author);
+    if (!author) continue;
+    result.push({
+      id: row.id,
+      updateId: row.update_id,
+      authorHandle: author.handle,
+      body: row.body,
+      lens: lensFromDb(row.lens),
+      parentId: row.parent_id,
+      createdAt: row.created_at,
+      author,
+    });
+  }
+  return result;
 }
 
 export async function getLensList(): Promise<Lens[]> {
   return ["Concept", "Spatial flow", "Massing", "Climate and site", "Tectonics", "Praise"];
 }
 
-export async function getSaved(viewer: string): Promise<FeedCard[]> {
-  return read((db) => {
-    const ids = db.saves
-      .filter((pair) => pair.startsWith(`${viewer}:`))
-      .map((pair) => pair.split(":")[1]);
-    return allCards(db, viewer).filter((card) => ids.includes(card.id));
-  });
+export async function getSaved(viewer: Profile): Promise<FeedCard[]> {
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("saves")
+    .select("update_id")
+    .eq("user_id", viewer.id)
+    .order("created_at", { ascending: false });
+  const ids = (data ?? []).map((row) => row.update_id as string);
+  if (!ids.length) return [];
+  const cards = await loadCards(
+    (sb) =>
+      sb
+        .from("updates")
+        .select(CARD_SELECT)
+        .is("deleted_at", null)
+        .in("id", ids)
+        .order("published_at", { ascending: false }),
+    viewer.id,
+  );
+  return cards.map((card) => ({ ...card, saved: true }));
 }
 
 export async function getOwnerProjects(handle: string): Promise<ProjectView[]> {
-  return read((db) =>
-    db.projects
-      .filter((p) => p.ownerHandle === handle)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map((p) => ({
-        ...p,
-        owner: authorOf(db, handle),
-        updateCount: db.updates.filter((u) => u.projectId === p.id).length,
-        cover: p.cover ?? db.updates.find((u) => u.projectId === p.id)?.images[0]?.src,
-      })),
-  );
+  const view = await getProfile(handle);
+  return view?.projects ?? [];
+}
+
+export async function getFollowingIds(viewer: Profile): Promise<string[]> {
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("follows")
+    .select("followee_id")
+    .eq("follower_id", viewer.id);
+  return (data ?? []).map((row) => row.followee_id as string);
+}
+
+export async function getOwnUpdateCount(viewer: Profile): Promise<number> {
+  const supabase = await serverClient();
+  const { count } = await supabase
+    .from("updates")
+    .select("id", { count: "exact", head: true })
+    .eq("author_id", viewer.id)
+    .is("deleted_at", null);
+  return count ?? 0;
 }
 
 export async function getSuggestedProfiles(
-  viewer: string | undefined,
+  viewer: Profile | undefined,
   limit = 3,
 ): Promise<Profile[]> {
-  return read((db) =>
-    db.profiles
-      .filter((p) => p.onboardedAt && p.handle !== viewer)
-      .sort((a, b) => {
-        const aFollowed = viewer && db.follows.includes(`${viewer}:${a.handle}`);
-        const bFollowed = viewer && db.follows.includes(`${viewer}:${b.handle}`);
-        return Number(aFollowed) - Number(bFollowed);
-      })
-      .slice(0, limit),
-  );
+  const supabase = await serverClient();
+  let query = supabase
+    .from("profiles")
+    .select(PROFILE_COLUMNS)
+    .not("onboarded_at", "is", null)
+    .order("created_at")
+    .limit(limit);
+  if (viewer) query = query.neq("id", viewer.id);
+  const { data } = await query;
+  return ((data ?? []) as ProfileRow[]).map(toProfile);
 }
 
-export async function getBlockedProfiles(handle: string): Promise<Profile[]> {
-  return read((db) =>
-    db.blocks
-      .filter((pair) => pair.startsWith(`${handle}:`))
-      .map((pair) => db.profiles.find((p) => p.handle === pair.split(":")[1]))
-      .filter((p): p is Profile => Boolean(p)),
-  );
+export async function getBlockedProfiles(viewer: Profile): Promise<Profile[]> {
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("blocks")
+    .select("blocked_id")
+    .eq("blocker_id", viewer.id);
+  const ids = (data ?? []).map((row) => row.blocked_id as string);
+  if (!ids.length) return [];
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select(PROFILE_COLUMNS)
+    .in("id", ids);
+  return ((profiles ?? []) as ProfileRow[]).map(toProfile);
 }
 
-export async function getSavedIds(viewer?: string): Promise<string[]> {
+export async function getSavedIds(viewer?: Profile): Promise<string[]> {
   if (!viewer) return [];
-  return read((db) =>
-    db.saves
-      .filter((pair) => pair.startsWith(`${viewer}:`))
-      .map((pair) => pair.split(":")[1]),
-  );
+  const supabase = await serverClient();
+  const { data } = await supabase
+    .from("saves")
+    .select("update_id")
+    .eq("user_id", viewer.id);
+  return (data ?? []).map((row) => row.update_id as string);
 }
 
 export async function getStats(): Promise<{
@@ -321,11 +596,28 @@ export async function getStats(): Promise<{
   critiques: number;
   cities: number;
 }> {
-  return read((db) => ({
-    profiles: db.profiles.filter((p) => p.onboardedAt).length,
-    projects: db.projects.length,
-    updates: db.updates.length,
-    critiques: db.critiques.length,
-    cities: new Set(db.profiles.map((p) => p.city).filter(Boolean)).size,
-  }));
+  const supabase = await serverClient();
+  const count = async (table: string) => {
+    const { count: total } = await supabase
+      .from(table)
+      .select("*", { count: "exact", head: true });
+    return total ?? 0;
+  };
+  const [profiles, projects, updates, critiques, { data: cityRows }] =
+    await Promise.all([
+      count("profiles"),
+      count("projects"),
+      count("updates"),
+      count("critiques"),
+      supabase
+        .from("profiles")
+        .select("city")
+        .not("onboarded_at", "is", null),
+    ]);
+  const cities = new Set(
+    ((cityRows ?? []) as { city: string | null }[])
+      .map((row) => row.city)
+      .filter(Boolean),
+  ).size;
+  return { profiles, projects, updates, critiques, cities };
 }

@@ -66,14 +66,18 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-[12px] text-kadr-muted">Contact link</span>
+          <span className="mb-1.5 block text-[12px] text-kadr-muted">Contact</span>
           <input
             name="contact"
-            type="url"
+            type="text"
+            inputMode="text"
             defaultValue={profile.contact ?? ""}
             className={inputClass}
-            placeholder="https://"
+            placeholder="+234 803 123 4567"
           />
+          <span className="mt-1 block text-[11px] text-kadr-faint">
+            A phone number with a country code, an email or a link. Only signed-in people see it.
+          </span>
         </label>
       </div>
 

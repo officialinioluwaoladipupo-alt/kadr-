@@ -3,23 +3,38 @@ import { redirect } from "next/navigation";
 import { Search } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { BottomNav } from "@/components/bottom-nav";
+import { Reveal } from "@/components/animated/reveal";
+import { SegmentedTabs } from "@/components/animated/segmented-tabs";
 import { FollowButton } from "@/components/follow-button";
 import { UpdateCard } from "@/components/update-card";
-import { getFeed, getSuggestedProfiles } from "@/lib/data/queries";
+import {
+  getFeed,
+  getOwnUpdateCount,
+  getSuggestedProfiles,
+} from "@/lib/data/queries";
 import { getViewer } from "@/lib/data/session";
 
 export default async function FeedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string }>;
 }) {
-  const { tab } = await searchParams;
+  const { tab, page: pageParam } = await searchParams;
   const viewer = await getViewer();
   if (viewer && !viewer.onboardedAt) redirect("/onboarding");
 
   const current = tab === "following" ? "following" : "explore";
-  const { cards, needsCritique } = await getFeed(viewer?.handle, current);
-  const suggested = await getSuggestedProfiles(viewer?.handle);
+  const page = Math.max(0, Number(pageParam ?? "0") || 0);
+  const { cards, needsCritique, hasMore } = await getFeed(
+    viewer ?? undefined,
+    current,
+    page,
+  );
+  const [suggested, ownUpdates] = await Promise.all([
+    getSuggestedProfiles(viewer ?? undefined),
+    viewer ? getOwnUpdateCount(viewer) : Promise.resolve(0),
+  ]);
+  const isNewMember = Boolean(viewer) && ownUpdates === 0;
 
   return (
     <main className="min-h-dvh pb-28">
@@ -43,31 +58,20 @@ export default async function FeedPage({
             </Link>
             {!viewer && (
               <Link href="/welcome" className="k-btn h-9 !px-4 text-[13px]">
-                Sign in
+                Create your Profile
               </Link>
             )}
           </div>
         </header>
 
-        <div className="mt-4 flex gap-1 rounded-pill border border-white/10 bg-white/[0.04] p-1">
-          {[
+        <SegmentedTabs
+          layoutKey="feed-tab"
+          current={current}
+          items={[
             { key: "explore", label: "Explore", href: "/" },
             { key: "following", label: "Following", href: "/?tab=following" },
-          ].map((item) => (
-            <Link
-              key={item.key}
-              href={item.href}
-              aria-current={current === item.key ? "page" : undefined}
-              className={`flex-1 rounded-pill py-2 text-center text-[13px] transition-colors ${
-                current === item.key
-                  ? "bg-white/10 text-kadr-ink"
-                  : "text-kadr-muted hover:text-kadr-ink"
-              }`}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </div>
+          ]}
+        />
 
         {!viewer && (
           <p className="mt-4 rounded-sheet border border-white/10 bg-white/[0.03] px-4 py-3 text-[12.5px] text-kadr-muted">
@@ -79,12 +83,26 @@ export default async function FeedPage({
           </p>
         )}
 
+        {isNewMember && current === "explore" && (
+          <div className="mt-4 flex items-center gap-3 rounded-sheet border border-white/10 bg-white/[0.04] p-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-[13.5px]">Post your first Update.</p>
+              <p className="text-[11.5px] text-kadr-faint">
+                One photo is enough. A caption helps.
+              </p>
+            </div>
+            <Link href="/new" className="k-btn k-btn--primary h-9 !px-4 text-[13px]">
+              Start
+            </Link>
+          </div>
+        )}
+
         {current === "explore" && needsCritique.length > 0 && (
           <section className="mt-6">
             <div className="flex items-baseline justify-between">
               <h2 className="text-h3">Needs a first critique</h2>
               <span className="text-[11px] text-kadr-faint">
-                {needsCritique.length} open
+                {needsCritique.length} waiting for a critique
               </span>
             </div>
             <div className="mt-3 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -92,13 +110,13 @@ export default async function FeedPage({
                 <Link
                   key={card.id}
                   href={`/p/${card.author.handle}/${card.project.slug}#critique`}
-                  className="w-[150px] shrink-0"
+                  className="group w-[150px] shrink-0"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={card.images[0]?.src}
                     alt=""
-                    className="aspect-[4/5] w-full rounded-media border border-white/10 object-cover"
+                    className="aspect-[4/5] w-full rounded-media border border-white/10 object-cover transition-transform duration-500 ease-kadr group-hover:scale-[1.03]"
                   />
                   <p className="mt-2 truncate text-[13px]">{card.project.title}</p>
                   <p className="truncate text-[11px] text-kadr-faint">
@@ -117,7 +135,7 @@ export default async function FeedPage({
               Sign in, then follow the people whose process you want to see.
             </p>
             <Link href="/welcome" className="k-btn k-btn--primary mt-4 h-10 !px-5 text-[13px]">
-              Continue with Google
+              Create your Profile
             </Link>
           </div>
         )}
@@ -161,12 +179,27 @@ export default async function FeedPage({
           </div>
         ) : (
           <section className="mt-4">
-            {cards.map((card) => (
-              <UpdateCard key={card.id} card={card} viewer={viewer?.handle} />
+            {cards.map((card, index) => (
+              <Reveal key={card.id} delay={Math.min(index, 4) * 0.05} y={14}>
+                <UpdateCard card={card} viewer={viewer?.handle} />
+              </Reveal>
             ))}
-            <p className="py-8 text-center text-[12px] text-kadr-faint">
-              You are all caught up.
-            </p>
+            <div className="py-8 text-center text-[12px] text-kadr-faint">
+              {hasMore ? (
+                <Link
+                  href={
+                    current === "following"
+                      ? `/?tab=following&page=${page + 1}`
+                      : `/?page=${page + 1}`
+                  }
+                  className="k-btn h-9 !px-4 text-[12.5px]"
+                >
+                  More Updates
+                </Link>
+              ) : (
+                <p>You are all caught up.</p>
+              )}
+            </div>
           </section>
         )}
       </div>

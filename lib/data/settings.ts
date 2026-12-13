@@ -1,9 +1,14 @@
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { serverClient } from "./db";
+import { getMockStore } from "./mock-store";
 
 /** The quota numbers live in lib/quota.ts so the browser can read them too. */
 export { QUOTA_BYTES, ALERT_AT } from "../quota";
 
 export async function getSetting(key: string): Promise<string | null> {
+  if (!isSupabaseConfigured()) {
+    return getMockStore().settings[key] ?? null;
+  }
   const supabase = await serverClient();
   const { data } = await supabase
     .from("settings")
@@ -27,6 +32,7 @@ export async function logEvent(
   name: string,
   props: Record<string, string | number | boolean> = {},
 ): Promise<void> {
+  if (!isSupabaseConfigured()) return;
   const supabase = await serverClient();
   await supabase.rpc("log_event", { name, props });
 }

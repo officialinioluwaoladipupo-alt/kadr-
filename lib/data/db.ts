@@ -1,4 +1,7 @@
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { DEMO_COOKIE, isSupabaseConfigured } from "@/lib/supabase/config";
+import { getMockStore } from "./mock-store";
 import type { Lens, Medium, Profile, Role } from "./types";
 
 /**
@@ -127,8 +130,35 @@ export async function serverClient() {
   return createClient();
 }
 
+function fromProfile(profile: Profile): ProfileRow {
+  return {
+    id: profile.id,
+    handle: profile.handle,
+    display_name: profile.name,
+    role: roleToDb(profile.role),
+    affiliation: profile.affiliation ?? null,
+    city: profile.city ?? null,
+    open_to_work: profile.openToWork,
+    work_tags: profile.workTags,
+    bio: profile.bio ?? null,
+    onboarded_at: profile.onboardedAt,
+    created_at: profile.joinedAt,
+    contact_url: profile.contact ?? null,
+  };
+}
+
 /** The signed-in auth user, or null. */
 export async function authUser() {
+  if (!isSupabaseConfigured()) {
+    const store = await cookies();
+    const id = store.get(DEMO_COOKIE)?.value;
+    if (!id) return null;
+    const profile = getMockStore().profiles.find((p) => p.id === id);
+    return {
+      id,
+      user_metadata: { full_name: profile?.name ?? "" },
+    };
+  }
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   return data.user;
@@ -136,6 +166,12 @@ export async function authUser() {
 
 /** The signed-in Profile row, or null before Onboarding. */
 export async function viewerProfile(): Promise<Profile | null> {
+  if (!isSupabaseConfigured()) {
+    const store = await cookies();
+    const id = store.get(DEMO_COOKIE)?.value;
+    if (!id) return null;
+    return getMockStore().profiles.find((p) => p.id === id) ?? null;
+  }
   const supabase = await createClient();
   // getClaims() checks the cookie itself, so there is no call to the auth
   // server on each page load.
@@ -153,6 +189,12 @@ export async function viewerProfile(): Promise<Profile | null> {
 
 /** Handle to Profile row. Returns null for a missing or blocked Profile. */
 export async function profileRowByHandle(handle: string) {
+  if (!isSupabaseConfigured()) {
+    const profile = getMockStore().profiles.find(
+      (p) => p.handle === handle.toLowerCase(),
+    );
+    return profile ? fromProfile(profile) : null;
+  }
   const supabase = await createClient();
   const { data } = await supabase
     .from("profiles")

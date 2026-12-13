@@ -9,6 +9,8 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createClient } from "@supabase/supabase-js";
 import { serverClient } from "@/lib/data/db";
+import { getMockStore } from "@/lib/data/mock-store";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { THUMB_BUCKET, mediaKey, thumbUrl, type UploadTarget } from "./keys";
 
 /**
@@ -78,6 +80,28 @@ export async function signUploads(input: {
   images: { imageId: string; zoom: boolean }[];
 }): Promise<UploadTarget[][]> {
   const store = s3Store();
+  if (!store && !isSupabaseConfigured()) {
+    return input.images.map((image) => {
+      const renditions: ("thumb" | "standard" | "zoom")[] = image.zoom
+        ? ["thumb", "standard", "zoom"]
+        : ["thumb", "standard"];
+      return renditions.map((rendition) => {
+        const key = mediaKey({
+          userId: input.userId,
+          draftId: input.draftId,
+          imageId: image.imageId,
+          rendition,
+        });
+        return {
+          rendition,
+          store: "s3",
+          key,
+          url: `/api/media/${key}`,
+          contentType: "image/webp",
+        };
+      });
+    });
+  }
   const supabase = await storageClient();
   const result: UploadTarget[][] = [];
 
@@ -173,6 +197,16 @@ export async function measureUploads(input: {
   const found: MeasuredFile[] = [];
   const store = s3Store();
 
+  if (!store && !isSupabaseConfigured()) {
+    const media = getMockStore().media;
+    for (const key of input.keys) {
+      if (!key.startsWith(`u/${input.userId}/`)) continue;
+      const item = media.get(key);
+      if (item && item.bytes > 0) found.push({ key, bytes: item.bytes });
+    }
+    return found;
+  }
+
   for (const key of input.keys) {
     if (!key.startsWith(`u/${input.userId}/`)) continue;
 
@@ -211,7 +245,24 @@ export async function getMediaObject(key: string): Promise<{
   bytes?: number;
 } | null> {
   const store = s3Store();
-  if (!store) return null;
+  if (!store) {
+    if (!isSupabaseConfigured()) {
+      const entry = getMockStore().media.get(key);
+      if (!entry) return null;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(entry.data);
+          controller.close();
+        },
+      });
+      return {
+        body,
+        contentType: entry.contentType,
+        bytes: entry.bytes,
+      };
+    }
+    return null;
+  }
   try {
     const result = await store.client.send(
       new GetObjectCommand({ Bucket: store.bucket, Key: key }),

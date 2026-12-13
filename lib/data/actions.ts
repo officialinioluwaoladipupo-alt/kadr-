@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   REPORT_REASONS,
   authUser,
@@ -12,6 +13,23 @@ import {
   roleToDb,
   serverClient,
 } from "./db";
+import {
+  mockAddCritique,
+  mockCheckHandle,
+  mockCompleteOnboarding,
+  mockDeleteAccount,
+  mockPublishUpdate,
+  mockReportTarget,
+  mockSignInWithGoogle,
+  mockSignInWithPassword,
+  mockSignOut,
+  mockToggleBlock,
+  mockToggleFollow,
+  mockToggleLike,
+  mockTogglePin,
+  mockToggleSave,
+  mockUpdateProfile,
+} from "./mock-actions";
 import { parseContact } from "../contact";
 import { getViewer } from "./session";
 import { currentWave, isReadOnly, logEvent } from "./settings";
@@ -60,12 +78,24 @@ async function origin() {
   return safeOrigin(store);
 }
 
+async function requestHost() {
+  const store = await headers();
+  return (store.get("x-forwarded-host") ?? store.get("host") ?? "").trim();
+}
+
 /* Auth */
 
 /** Carry the invite code and the return path through Google. */
 export async function signInWithGoogle(formData?: FormData) {
-  if (!(await verifyTurnstile(formData?.get("turnstileToken"))))
+  if (
+    !(await verifyTurnstile(
+      formData?.get("turnstileToken"),
+      null,
+      await requestHost(),
+    ))
+  )
     redirect("/welcome?error=turnstile");
+  if (!isSupabaseConfigured()) return mockSignInWithGoogle(formData);
 
   const invite = String(formData?.get("invite") ?? "").trim();
   const back = String(formData?.get("next") ?? "").trim();
@@ -92,6 +122,7 @@ export async function checkHandle(raw: string): Promise<{
   available: boolean;
   suggestions: string[];
 }> {
+  if (!isSupabaseConfigured()) return mockCheckHandle(raw);
   const handle = raw.trim().toLowerCase();
   if (!HANDLE_RE.test(handle))
     return { valid: false, available: false, suggestions: [] };
@@ -124,6 +155,7 @@ export async function signInWithPassword(
 ): Promise<FormState> {
   if (process.env.NEXT_PUBLIC_ALLOW_PASSWORD_SIGNIN !== "true")
     return { error: "Email sign-in is off. Use Google." };
+  if (!isSupabaseConfigured()) return mockSignInWithPassword(formData);
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   if (!email || !password) return { error: "Add your email and password." };
@@ -136,6 +168,7 @@ export async function signInWithPassword(
 }
 
 export async function signOut() {
+  if (!isSupabaseConfigured()) return mockSignOut();
   const supabase = await serverClient();
   await supabase.auth.signOut();
   redirect("/welcome");
@@ -147,11 +180,18 @@ export async function completeOnboarding(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
+  if (!isSupabaseConfigured()) return mockCompleteOnboarding(formData);
   const supabase = await serverClient();
   const user = await authUser();
   if (!user) return { error: "Your session ended. Sign in again." };
 
-  if (!(await verifyTurnstile(formData.get("turnstileToken"))))
+  if (
+    !(await verifyTurnstile(
+      formData.get("turnstileToken"),
+      null,
+      await requestHost(),
+    ))
+  )
     return { error: "Verification failed. Retry." };
 
   const name = String(formData.get("name") ?? "").trim();
@@ -230,6 +270,7 @@ export async function updateProfile(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
+  if (!isSupabaseConfigured()) return mockUpdateProfile(formData);
   const viewer = await getViewer();
   if (!viewer) return { error: "Your session ended. Sign in again." };
 
@@ -278,6 +319,7 @@ export async function updateProfile(
 }
 
 export async function toggleFollow(handle: string): Promise<boolean> {
+  if (!isSupabaseConfigured()) return mockToggleFollow(handle);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   const target = await profileRowByHandle(handle);
@@ -309,6 +351,7 @@ export async function toggleFollow(handle: string): Promise<boolean> {
 /* Social actions on Updates */
 
 export async function toggleLike(updateId: string, next: boolean) {
+  if (!isSupabaseConfigured()) return mockToggleLike(updateId, next);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   const supabase = await serverClient();
@@ -328,6 +371,7 @@ export async function toggleLike(updateId: string, next: boolean) {
 }
 
 export async function toggleSave(updateId: string, next: boolean) {
+  if (!isSupabaseConfigured()) return mockToggleSave(updateId, next);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   const supabase = await serverClient();
@@ -350,6 +394,7 @@ export async function addCritique(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
+  if (!isSupabaseConfigured()) return mockAddCritique(formData);
   const viewer = await getViewer();
   if (!viewer) return { error: "Sign in to critique." };
   if (!viewer.onboardedAt) return { error: "Finish your Profile first." };
@@ -419,6 +464,7 @@ function slugify(title: string) {
 export async function publishUpdate(
   input: PublishInput,
 ): Promise<{ error?: string; handle?: string; slug?: string }> {
+  if (!isSupabaseConfigured()) return mockPublishUpdate(input);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   if (!viewer.onboardedAt) return { error: "Finish your Profile first." };
@@ -564,6 +610,7 @@ export async function publishUpdate(
 
 /** Pin up to three Projects. The database checks the limit too. */
 export async function togglePin(projectId: string, next: boolean): Promise<boolean> {
+  if (!isSupabaseConfigured()) return mockTogglePin(projectId, next);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   const supabase = await serverClient();
@@ -598,6 +645,7 @@ export async function togglePin(projectId: string, next: boolean): Promise<boole
 /* Safety */
 
 export async function reportTarget(formData: FormData): Promise<void> {
+  if (!isSupabaseConfigured()) return mockReportTarget(formData);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   const rawType = String(formData.get("targetType") ?? "profile");
@@ -627,6 +675,7 @@ export async function reportTarget(formData: FormData): Promise<void> {
 }
 
 export async function toggleBlock(handle: string): Promise<boolean> {
+  if (!isSupabaseConfigured()) return mockToggleBlock(handle);
   const viewer = await getViewer();
   if (!viewer) redirect("/welcome");
   const target = await profileRowByHandle(handle);
@@ -665,6 +714,7 @@ export async function deleteAccount(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
+  if (!isSupabaseConfigured()) return mockDeleteAccount(formData);
   const viewer = await getViewer();
   if (!viewer) return { error: "Your session ended." };
   const typed = String(formData.get("handle") ?? "").trim().replace(/^@/, "");

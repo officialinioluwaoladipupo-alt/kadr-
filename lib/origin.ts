@@ -22,7 +22,11 @@ function knownHosts(): Set<string> {
 function trusted(host: string): boolean {
   if (knownHosts().has(host)) return true;
   // The shared preview hosts this project runs on.
-  return host.endsWith(".agent37.app") || host.endsWith(".freebuff.site");
+  return (
+    host.endsWith(".agent37.app") ||
+    host.endsWith(".freebuff.site") ||
+    host.endsWith(".run.app")
+  );
 }
 
 export function siteOrigin(): string {

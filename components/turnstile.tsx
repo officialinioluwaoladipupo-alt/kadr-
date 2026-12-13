@@ -24,9 +24,22 @@ export function Turnstile() {
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const holder = useRef<HTMLDivElement>(null);
   const [token, setToken] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     if (!siteKey) return;
+    const host = window.location.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host.endsWith(".run.app") ||
+      host.endsWith(".agent37.app") ||
+      host.endsWith(".freebuff.site")
+    ) {
+      setUnavailable(true);
+      return;
+    }
+
     const node = holder.current;
     if (!node) return;
 
@@ -42,7 +55,10 @@ export function Turnstile() {
         theme: "dark",
         callback: (value: string) => setToken(value),
         "expired-callback": () => setToken(""),
-        "error-callback": () => setToken(""),
+        "error-callback": () => {
+          setToken("");
+          setUnavailable(true);
+        },
       });
     }
 
@@ -74,7 +90,7 @@ export function Turnstile() {
     };
   }, [siteKey]);
 
-  if (!siteKey) return null;
+  if (!siteKey || unavailable) return null;
 
   return (
     <>

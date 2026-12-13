@@ -39,7 +39,10 @@ export function thumbUrl(key: string): string {
  */
 export function mediaUrl(key: string): string {
   if (!key || PASSTHROUGH.test(key)) return key;
-  if (!process.env.S3_ENDPOINT) return thumbUrl(key);
+  if (!process.env.S3_ENDPOINT) {
+    if (!SUPABASE_URL) return `/api/media/${key}`;
+    return thumbUrl(key);
+  }
   if (MEDIA_URL) return `${MEDIA_URL}/${key}`;
   return `/api/media/${key}`;
 }

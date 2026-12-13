@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { DEMO_COOKIE, isSupabaseConfigured } from "./config";
 
 /** Routes a guest may read. */
 const PUBLIC = [
@@ -36,6 +37,18 @@ export async function updateSession(request: NextRequest) {
   }
 
   let supabaseResponse = NextResponse.next({ request });
+
+  if (!isSupabaseConfigured()) {
+    const demoUser = request.cookies.get(DEMO_COOKIE)?.value;
+    const path = request.nextUrl.pathname;
+    if (!demoUser && !isPublic(path)) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/welcome";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
+    return supabaseResponse;
+  }
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

@@ -1,3 +1,4 @@
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import {
   PROFILE_COLUMNS,
   mediumFromDb,
@@ -8,6 +9,22 @@ import {
   lensFromDb,
   type ProfileRow,
 } from "./db";
+import {
+  mockGetBlockedProfiles,
+  mockGetCritiques,
+  mockGetDirectory,
+  mockGetDirectoryOptions,
+  mockGetFeed,
+  mockGetFollowingIds,
+  mockGetOwnUpdateCount,
+  mockGetOwnerProjects,
+  mockGetProfile,
+  mockGetProjectBySlug,
+  mockGetSaved,
+  mockGetSavedIds,
+  mockGetStats,
+  mockGetSuggestedProfiles,
+} from "./mock-queries";
 import { mediaUrl } from "../media/keys";
 import type { Critique, Lens, Medium, Privacy, Profile, Project } from "./types";
 
@@ -192,6 +209,7 @@ export async function getFeed(
   following: string[];
   hasMore: boolean;
 }> {
+  if (!isSupabaseConfigured()) return mockGetFeed(viewer, tab, page);
   const from = Math.max(0, page) * FEED_PAGE;
   const supabase = await serverClient();
   let followed: string[] = [];
@@ -259,6 +277,7 @@ export async function getDirectory(filters: {
   affiliation?: string;
   openToWork?: boolean;
 }): Promise<Profile[]> {
+  if (!isSupabaseConfigured()) return mockGetDirectory(filters);
   const supabase = await serverClient();
   let query = supabase
     .from("profiles")
@@ -286,6 +305,7 @@ export async function getDirectoryOptions(): Promise<{
   cities: string[];
   affiliations: string[];
 }> {
+  if (!isSupabaseConfigured()) return mockGetDirectoryOptions();
   const supabase = await serverClient();
   const { data } = await supabase
     .from("profiles")
@@ -310,6 +330,7 @@ export async function getProfile(
   handle: string,
   viewer?: Profile,
 ): Promise<ProfileView | null> {
+  if (!isSupabaseConfigured()) return mockGetProfile(handle, viewer);
   const row = await profileRowByHandle(handle);
   if (!row || !row.onboarded_at) return null;
   const supabase = await serverClient();
@@ -413,6 +434,7 @@ export async function getProjectBySlug(
   cards: FeedCard[];
   canView: boolean;
 } | null> {
+  if (!isSupabaseConfigured()) return mockGetProjectBySlug(ownerHandle, slug, viewer);
   const ownerRow = await profileRowByHandle(ownerHandle);
   if (!ownerRow) return null;
   const supabase = await serverClient();
@@ -462,6 +484,7 @@ export interface CritiqueView extends Critique {
 }
 
 export async function getCritiques(updateId: string): Promise<CritiqueView[]> {
+  if (!isSupabaseConfigured()) return mockGetCritiques(updateId);
   const supabase = await serverClient();
   const { data } = await supabase
     .from("critiques")
@@ -503,6 +526,7 @@ export async function getLensList(): Promise<Lens[]> {
 }
 
 export async function getSaved(viewer: Profile): Promise<FeedCard[]> {
+  if (!isSupabaseConfigured()) return mockGetSaved(viewer);
   const supabase = await serverClient();
   const { data } = await supabase
     .from("saves")
@@ -525,11 +549,13 @@ export async function getSaved(viewer: Profile): Promise<FeedCard[]> {
 }
 
 export async function getOwnerProjects(handle: string): Promise<ProjectView[]> {
+  if (!isSupabaseConfigured()) return mockGetOwnerProjects(handle);
   const view = await getProfile(handle);
   return view?.projects ?? [];
 }
 
 export async function getFollowingIds(viewer: Profile): Promise<string[]> {
+  if (!isSupabaseConfigured()) return mockGetFollowingIds(viewer);
   const supabase = await serverClient();
   const { data } = await supabase
     .from("follows")
@@ -539,6 +565,7 @@ export async function getFollowingIds(viewer: Profile): Promise<string[]> {
 }
 
 export async function getOwnUpdateCount(viewer: Profile): Promise<number> {
+  if (!isSupabaseConfigured()) return mockGetOwnUpdateCount(viewer);
   const supabase = await serverClient();
   const { count } = await supabase
     .from("updates")
@@ -552,6 +579,7 @@ export async function getSuggestedProfiles(
   viewer: Profile | undefined,
   limit = 3,
 ): Promise<Profile[]> {
+  if (!isSupabaseConfigured()) return mockGetSuggestedProfiles(viewer, limit);
   const supabase = await serverClient();
   let query = supabase
     .from("profiles")
@@ -565,6 +593,7 @@ export async function getSuggestedProfiles(
 }
 
 export async function getBlockedProfiles(viewer: Profile): Promise<Profile[]> {
+  if (!isSupabaseConfigured()) return mockGetBlockedProfiles(viewer);
   const supabase = await serverClient();
   const { data } = await supabase
     .from("blocks")
@@ -581,6 +610,7 @@ export async function getBlockedProfiles(viewer: Profile): Promise<Profile[]> {
 
 export async function getSavedIds(viewer?: Profile): Promise<string[]> {
   if (!viewer) return [];
+  if (!isSupabaseConfigured()) return mockGetSavedIds(viewer);
   const supabase = await serverClient();
   const { data } = await supabase
     .from("saves")
@@ -596,6 +626,7 @@ export async function getStats(): Promise<{
   critiques: number;
   cities: number;
 }> {
+  if (!isSupabaseConfigured()) return mockGetStats();
   const supabase = await serverClient();
   const count = async (table: string) => {
     const { count: total } = await supabase

@@ -4,10 +4,10 @@ const nextConfig: NextConfig = {
   // Pages read the session cookie and the local store on each request.
   cacheComponents: false,
   // The preview proxy forwards its own host, so Server Actions need these.
-  allowedDevOrigins: ["*.agent37.app", "*.freebuff.site"],
+  allowedDevOrigins: ["*.agent37.app", "*.freebuff.site", "*.run.app"],
   experimental: {
     serverActions: {
-      allowedOrigins: ["**.agent37.app", "**.freebuff.site"],
+      allowedOrigins: ["**.agent37.app", "**.freebuff.site", "**.run.app"],
     },
     // Keep a page the user just visited in the client cache, so going back
     // to the feed does not fetch it again.
@@ -15,13 +15,12 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["lucide-react"],
   },
   /**
-   * Small, safe headers for every answer. No frame, no guessed file type,
+   * Small, safe headers for every answer. No guessed file type,
    * no extra browser powers, and HTTPS only.
    */
   async headers() {
     const common = [
       { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       {
         key: "Permissions-Policy",
